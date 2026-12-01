@@ -1,4 +1,5 @@
 export { BaseAdapter } from './base';
+export { SQLiteAdapter } from './sqlite';
 export { adapterRegistry } from './registry';
 export {
   AdapterError,
@@ -22,3 +23,8 @@ export type {
   SortCondition,
   SortDirection,
 } from './types';
+
+import { adapterRegistry } from './registry';
+import { SQLiteAdapter } from './sqlite';
+
+adapterRegistry.register('sqlite', SQLiteAdapter as any);
