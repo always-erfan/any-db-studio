@@ -1,4 +1,6 @@
-import Database from 'better-sqlite3';
+import type Database from 'better-sqlite3';
+import { loadDriver } from './load-driver';
+
 import { BaseAdapter } from './base';
 import { ConnectionError, QueryError, NotFoundError } from './errors';
 import type {
@@ -21,8 +23,12 @@ export class SQLiteAdapter extends BaseAdapter {
   }
 
   async connect(): Promise<void> {
+    if (this.db) return;
+
+    const Driver = await loadDriver<typeof Database>('better-sqlite3');
+
     try {
-      this.db = new Database(this.config.filename);
+      this.db = new Driver(this.config.filename);
       this.db.pragma('journal_mode = WAL');
       this.connected = true;
     } catch (error) {
@@ -50,7 +56,7 @@ export class SQLiteAdapter extends BaseAdapter {
 
   async listTables(): Promise<TableInfo[]> {
     const db = this.getDb();
-    
+
     try {
       const tables = db
         .prepare(
@@ -91,13 +97,13 @@ export class SQLiteAdapter extends BaseAdapter {
       const columns = db
         .prepare(`PRAGMA table_info(${name})`)
         .all() as {
-        cid: number;
-        name: string;
-        type: string;
-        notnull: number;
-        dflt_value: string | null;
-        pk: number;
-      }[];
+          cid: number;
+          name: string;
+          type: string;
+          notnull: number;
+          dflt_value: string | null;
+          pk: number;
+        }[];
 
       const columnInfos: ColumnInfo[] = columns.map((col) => ({
         name: col.name,
@@ -191,11 +197,11 @@ export class SQLiteAdapter extends BaseAdapter {
       const countQuery = options?.filter && options.filter.length > 0
         ? `SELECT COUNT(*) as count FROM ${table} WHERE ${query.split('WHERE')[1].split('LIMIT')[0].trim()}`
         : `SELECT COUNT(*) as count FROM ${table}`;
-      
+
       const countParams = options?.filter && options.filter.length > 0
         ? params.slice(0, -2)
         : [];
-      
+
       const countResult = db.prepare(countQuery).get(...countParams) as { count: number };
 
       return {
@@ -218,7 +224,7 @@ export class SQLiteAdapter extends BaseAdapter {
   ): Promise<Record<string, unknown> | null> {
     const db = this.getDb();
     const tableInfo = await this.getTable(table);
-    
+
     if (!tableInfo) {
       throw new Error(`Table "${table}" not found`);
     }
@@ -258,7 +264,7 @@ export class SQLiteAdapter extends BaseAdapter {
 
       const tableInfo = await this.getTable(table);
       const primaryKey = this.findPrimaryKey(tableInfo as TableInfo);
-      
+
       if (primaryKey) {
         const insertedRecord = await this.getRecordById(table, result.lastInsertRowid);
         if (insertedRecord) {
@@ -282,7 +288,7 @@ export class SQLiteAdapter extends BaseAdapter {
   ): Promise<Record<string, unknown>> {
     const db = this.getDb();
     const tableInfo = await this.getTable(table);
-    
+
     if (!tableInfo) {
       throw new Error(`Table "${table}" not found`);
     }
@@ -325,7 +331,7 @@ export class SQLiteAdapter extends BaseAdapter {
   async deleteRecord(table: string, id: unknown): Promise<void> {
     const db = this.getDb();
     const tableInfo = await this.getTable(table);
-    
+
     if (!tableInfo) {
       throw new Error(`Table "${table}" not found`);
     }
@@ -359,11 +365,11 @@ export class SQLiteAdapter extends BaseAdapter {
 
     try {
       const isSelect = query.trim().toUpperCase().startsWith('SELECT');
-      
+
       if (isSelect) {
         const data = db.prepare(query).all() as Record<string, unknown>[];
         const fields = data.length > 0 ? Object.keys(data[0]) : undefined;
-        
+
         return {
           data,
           rowCount: data.length,

@@ -1,6 +1,12 @@
+import { adapterRegistry } from './registry';
+import { SQLiteAdapter } from './sqlite';
+import { PostgreSQLAdapter } from './postgres';
+
 export { BaseAdapter } from './base';
 export { SQLiteAdapter } from './sqlite';
+export { PostgreSQLAdapter } from './postgres';
 export { adapterRegistry } from './registry';
+export { loadDriver } from './load-driver';
 export {
   AdapterError,
   ConnectionError,
@@ -24,7 +30,5 @@ export type {
   SortDirection,
 } from './types';
 
-import { adapterRegistry } from './registry';
-import { SQLiteAdapter } from './sqlite';
-
-adapterRegistry.register('sqlite', SQLiteAdapter as any);
+adapterRegistry.register('sqlite', SQLiteAdapter);
+adapterRegistry.register('postgresql', PostgreSQLAdapter);

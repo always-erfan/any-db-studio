@@ -5,13 +5,23 @@ export type DatabaseAdapterType =
   | 'mongodb'
   | 'custom';
 
+export interface PostgresSSLConfig {
+  rejectUnauthorized?: boolean;
+  ca?: string;
+  cert?: string;
+  key?: string;
+}
+
 export interface PostgresConnectionConfig {
-  host: string;
+  connectionString?: string;
+  host?: string;
   port?: number;
-  database: string;
-  user: string;
-  password: string;
-  ssl?: boolean;
+  database?: string;
+  user?: string;
+  password?: string;
+  schema?: string;
+  ssl?: boolean | PostgresSSLConfig;
+  maxConnections?: number;
 }
 
 export interface MySQLConnectionConfig {
