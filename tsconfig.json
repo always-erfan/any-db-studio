@@ -1,14 +1,14 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "es2025",
     "module": "ESNext",
-    "lib": ["ES2022"],
+    "lib": ["ES2025","DOM"],
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
-    "allowJs": true,
     "outDir": "./dist",
     "rootDir": "./src",
     "strict": true,
+    "types": ["node"],
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
@@ -20,6 +20,6 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "src/test-config.ts"],
   "exclude": ["node_modules", "dist", "ui"]
 }
