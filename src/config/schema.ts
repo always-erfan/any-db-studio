@@ -27,24 +27,6 @@ const mongodbConnectionSchema = z.object({
   database: z.string(),
 });
 
-const connectionSchema = z.discriminatedUnion('adapter', [
-  z.object({
-    adapter: z.literal('postgresql'),
-    connection: postgresConnectionSchema,
-  }),
-  z.object({
-    adapter: z.literal('mysql'),
-    connection: mysqlConnectionSchema,
-  }),
-  z.object({
-    adapter: z.literal('sqlite'),
-    connection: sqliteConnectionSchema,
-  }),
-  z.object({
-    adapter: z.literal('mongodb'),
-    connection: mongodbConnectionSchema,
-  }),
-]);
 
 const studioSchema = z.object({
   port: z.number().optional().default(3000),
