@@ -1,4 +1,14 @@
-export { defineConfig, loadConfig } from './config/index.js';
+export { defineConfig, loadConfig } from './config/index';
+export {
+  BaseAdapter,
+  adapterRegistry,
+  AdapterError,
+  ConnectionError,
+  QueryError,
+  NotFoundError,
+  ValidationError,
+  AdapterNotFoundError,
+} from './adapters/index';
 export type {
   DBStudioConfig,
   DatabaseAdapterType,
@@ -8,4 +18,18 @@ export type {
   SQLiteConnectionConfig,
   MongoDBConnectionConfig,
   StudioConfig,
-} from './types';
+} from './types/index';
+export type {
+  DatabaseAdapter,
+  AdapterConstructor,
+  AdapterCapabilities,
+  QueryOptions,
+  QueryResult,
+  RawQueryResult,
+  TableInfo,
+  ColumnInfo,
+  FilterCondition,
+  FilterOperator,
+  SortCondition,
+  SortDirection,
+} from './adapters/index';
