@@ -14,5 +14,5 @@ export default defineConfig({
   clean: true,
   dts: true,
   sourcemap: true,
-  external: ['better-sqlite3', 'pg'],
+  external: ['better-sqlite3', 'pg', 'mysql2', 'mongodb'],
 });

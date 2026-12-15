@@ -30,6 +30,9 @@ export interface MySQLConnectionConfig {
   database: string;
   user: string;
   password: string;
+  ssl?: boolean;
+  maxConnections?: number;
+  allowPublicKeyRetrieval?: boolean;
 }
 
 export interface SQLiteConnectionConfig {

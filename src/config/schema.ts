@@ -7,6 +7,9 @@ const mysqlConnectionSchema = z.object({
   database: z.string().min(1),
   user: z.string().min(1),
   password: z.string(),
+  ssl: z.boolean().optional(),
+  maxConnections: z.number().int().positive().optional().default(5),
+  allowPublicKeyRetrieval: z.boolean().optional().default(true),
 });
 
 const sqliteConnectionSchema = z.object({
@@ -18,7 +21,7 @@ const mongodbConnectionSchema = z.object({
   database: z.string().min(1),
 });
 
-const customConnectionSchema = z.record(z.unknown());
+const customConnectionSchema = z.record(z.string(), z.unknown());
 
 const studioSchema = z.object({
   port: z.number().int().min(1).max(65535).optional().default(3000),

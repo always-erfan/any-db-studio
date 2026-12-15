@@ -1,10 +1,14 @@
 import { adapterRegistry } from './registry';
 import { SQLiteAdapter } from './sqlite';
 import { PostgreSQLAdapter } from './postgres';
+import { MySQLAdapter } from './mysql';
+import { MongoDBAdapter } from './mongodb';
 
 export { BaseAdapter } from './base';
 export { SQLiteAdapter } from './sqlite';
 export { PostgreSQLAdapter } from './postgres';
+export { MySQLAdapter } from './mysql';
+export { MongoDBAdapter } from './mongodb';
 export { adapterRegistry } from './registry';
 export { loadDriver } from './load-driver';
 export {
@@ -33,3 +37,5 @@ export type {
 
 adapterRegistry.register('sqlite', SQLiteAdapter);
 adapterRegistry.register('postgresql', PostgreSQLAdapter);
+adapterRegistry.register('mysql', MySQLAdapter);
+adapterRegistry.register('mongodb', MongoDBAdapter);

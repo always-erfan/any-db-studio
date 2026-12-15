@@ -22,6 +22,13 @@ export const sqliteDialect: SqlDialect = {
   insensitiveLike: 'LIKE',
 };
 
+export const mysqlDialect: SqlDialect = {
+  quote: (identifier) => `\`${identifier.replace(/`/g, '``')}\``,
+  placeholder: () => '?',
+  toText: (column) => `CAST(${column} AS CHAR)`,
+  insensitiveLike: 'LIKE',
+};
+
 const COMPARISON_OPERATORS: Partial<Record<FilterOperator, string>> = {
   eq: '=',
   neq: '<>',

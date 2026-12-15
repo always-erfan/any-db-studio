@@ -3,6 +3,7 @@ import {
   buildFilters,
   buildKeyFilters,
   buildOrderBy,
+  mysqlDialect,
   postgresDialect,
   sqliteDialect,
 } from './utils';
@@ -44,6 +45,22 @@ describe('buildFilters', () => {
       ' WHERE "deleted_at" IS NULL AND "role" IN (?, ?) AND (CAST("name" AS TEXT) LIKE ? OR CAST("email" AS TEXT) LIKE ?)'
     );
     expect(result.params).toEqual(['admin', 'user', '%ada%', '%ada%']);
+  });
+
+  it('uses backticks and q-mark placeholders for mysql', () => {
+    const result = buildFilters(mysqlDialect, {
+      filter: [
+        { field: 'name', operator: 'like', value: '%ada%' },
+        { field: 'id', operator: 'in', value: [1, 2] },
+      ],
+      search: 'grace',
+      searchFields: ['name'],
+    });
+
+    expect(result.sql).toBe(
+      ' WHERE `name` LIKE ? AND `id` IN (?, ?) AND (CAST(`name` AS CHAR) LIKE ?)'
+    );
+    expect(result.params).toEqual(['%ada%', 1, 2, '%grace%']);
   });
 
   it('honours a custom starting placeholder', () => {
