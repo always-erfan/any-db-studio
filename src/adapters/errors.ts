@@ -23,6 +23,13 @@ export class QueryError extends AdapterError {
   }
 }
 
+export class TableNotFoundError extends AdapterError {
+  constructor(table: string) {
+    super(`Table "${table}" not found`, 'TABLE_NOT_FOUND');
+    this.name = 'TableNotFoundError';
+  }
+}
+
 export class NotFoundError extends AdapterError {
   constructor(table: string, id: unknown) {
     super(

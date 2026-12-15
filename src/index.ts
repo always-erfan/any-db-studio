@@ -1,18 +1,32 @@
-export { defineConfig, loadConfig } from './config/index';
+export {
+  defineConfig,
+  configSchema,
+  loadConfig,
+  CONFIG_FILES,
+  type ValidatedConfig,
+  type ConfigInput,
+} from './config/index';
 export {
   BaseAdapter,
+  SQLiteAdapter,
+  PostgreSQLAdapter,
   adapterRegistry,
+  loadDriver,
   AdapterError,
   ConnectionError,
   QueryError,
+  TableNotFoundError,
   NotFoundError,
   ValidationError,
   AdapterNotFoundError,
 } from './adapters/index';
+export { createApp, type CreateAppOptions } from './server/index';
 export type {
   DBStudioConfig,
   DatabaseAdapterType,
   ConnectionConfig,
+  CustomConnectionConfig,
+  PostgresSSLConfig,
   PostgresConnectionConfig,
   MySQLConnectionConfig,
   SQLiteConnectionConfig,

@@ -2,7 +2,18 @@ import type Database from 'better-sqlite3';
 import { loadDriver } from './load-driver';
 
 import { BaseAdapter } from './base';
-import { ConnectionError, QueryError, NotFoundError } from './errors';
+import {
+  ConnectionError,
+  NotFoundError,
+  QueryError,
+  TableNotFoundError,
+} from './errors';
+import {
+  buildFilters,
+  buildKeyFilters,
+  buildOrderBy,
+  sqliteDialect,
+} from './sql/utils';
 import type {
   AdapterCapabilities,
   QueryOptions,
@@ -12,6 +23,21 @@ import type {
   RawQueryResult,
 } from './types';
 import type { SQLiteConnectionConfig } from '../types/index';
+
+interface SQLiteColumnRow {
+  cid: number;
+  name: string;
+  type: string;
+  notnull: number;
+  dflt_value: string | null;
+  pk: number;
+}
+
+interface SQLiteForeignKeyRow {
+  table: string;
+  from: string;
+  to: string;
+}
 
 export class SQLiteAdapter extends BaseAdapter {
   private db: Database.Database | null = null;
@@ -30,8 +56,10 @@ export class SQLiteAdapter extends BaseAdapter {
     try {
       this.db = new Driver(this.config.filename);
       this.db.pragma('journal_mode = WAL');
+      this.db.pragma('foreign_keys = ON');
       this.connected = true;
     } catch (error) {
+      this.db = null;
       throw new ConnectionError(
         `Failed to connect to SQLite database: ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
@@ -45,13 +73,6 @@ export class SQLiteAdapter extends BaseAdapter {
       this.db = null;
       this.connected = false;
     }
-  }
-
-  private getDb(): Database.Database {
-    if (!this.db) {
-      throw new ConnectionError('Database not connected');
-    }
-    return this.db;
   }
 
   async listTables(): Promise<TableInfo[]> {
@@ -86,24 +107,32 @@ export class SQLiteAdapter extends BaseAdapter {
     const db = this.getDb();
 
     try {
-      const tableExists = db
-        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name = ?")
+      const exists = db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?"
+        )
         .get(name) as { name: string } | undefined;
 
-      if (!tableExists) {
+      if (!exists) {
         return null;
       }
 
+      const quotedName = sqliteDialect.quote(name);
       const columns = db
-        .prepare(`PRAGMA table_info(${name})`)
-        .all() as {
-          cid: number;
-          name: string;
-          type: string;
-          notnull: number;
-          dflt_value: string | null;
-          pk: number;
-        }[];
+        .prepare(`PRAGMA table_info(${quotedName})`)
+        .all() as SQLiteColumnRow[];
+
+      const foreignKeys = db
+        .prepare(`PRAGMA foreign_key_list(${quotedName})`)
+        .all() as SQLiteForeignKeyRow[];
+
+      const foreignKeysByColumn = new Map<string, { table: string; column: string }>();
+      for (const foreignKey of foreignKeys) {
+        foreignKeysByColumn.set(foreignKey.from, {
+          table: foreignKey.table,
+          column: foreignKey.to,
+        });
+      }
 
       const columnInfos: ColumnInfo[] = columns.map((col) => ({
         name: col.name,
@@ -111,12 +140,15 @@ export class SQLiteAdapter extends BaseAdapter {
         nullable: col.notnull === 0,
         primaryKey: col.pk > 0,
         defaultValue: col.dflt_value,
+        foreignKey: foreignKeysByColumn.get(col.name),
       }));
 
-      const primaryKeys = columns.filter((col) => col.pk > 0).map((col) => col.name);
+      const primaryKeys = columns
+        .filter((col) => col.pk > 0)
+        .map((col) => col.name);
 
       const countResult = db
-        .prepare(`SELECT COUNT(*) as count FROM ${name}`)
+        .prepare(`SELECT COUNT(*) AS count FROM ${quotedName}`)
         .get() as { count: number };
 
       return {
@@ -133,76 +165,27 @@ export class SQLiteAdapter extends BaseAdapter {
     }
   }
 
-  async getRecords(table: string, options?: QueryOptions): Promise<QueryResult> {
+  async getRecords(table: string, options: QueryOptions = {}): Promise<QueryResult> {
     const db = this.getDb();
+    const target = sqliteDialect.quote(table);
     const defaults = this.getDefaultQueryOptions();
-    const limit = options?.limit ?? defaults.limit;
-    const offset = options?.offset ?? defaults.offset;
+    const limit = options.limit ?? defaults.limit;
+    const offset = options.offset ?? defaults.offset;
+
+    const where = buildFilters(sqliteDialect, options);
+    const orderBy = buildOrderBy(sqliteDialect, options.sort);
+    const limitPlaceholder = sqliteDialect.placeholder(0);
 
     try {
-      let query = `SELECT * FROM ${table}`;
-      const params: unknown[] = [];
+      const data = db
+        .prepare(
+          `SELECT * FROM ${target}${where.sql}${orderBy} LIMIT ${limitPlaceholder} OFFSET ${limitPlaceholder}`
+        )
+        .all(...where.params, limit, offset) as Record<string, unknown>[];
 
-      if (options?.filter && options.filter.length > 0) {
-        const conditions = options.filter.map((f) => {
-          switch (f.operator) {
-            case 'eq':
-              params.push(f.value);
-              return `${f.field} = ?`;
-            case 'neq':
-              params.push(f.value);
-              return `${f.field} != ?`;
-            case 'gt':
-              params.push(f.value);
-              return `${f.field} > ?`;
-            case 'gte':
-              params.push(f.value);
-              return `${f.field} >= ?`;
-            case 'lt':
-              params.push(f.value);
-              return `${f.field} < ?`;
-            case 'lte':
-              params.push(f.value);
-              return `${f.field} <= ?`;
-            case 'like':
-              params.push(f.value);
-              return `${f.field} LIKE ?`;
-            case 'in':
-              const placeholders = (f.value as unknown[]).map(() => '?').join(',');
-              params.push(...(f.value as unknown[]));
-              return `${f.field} IN (${placeholders})`;
-            case 'is_null':
-              return `${f.field} IS NULL`;
-            case 'is_not_null':
-              return `${f.field} IS NOT NULL`;
-            default:
-              return '1=1';
-          }
-        });
-        query += ` WHERE ${conditions.join(' AND ')}`;
-      }
-
-      if (options?.sort && options.sort.length > 0) {
-        const orderBy = options.sort
-          .map((s) => `${s.field} ${s.direction.toUpperCase()}`)
-          .join(', ');
-        query += ` ORDER BY ${orderBy}`;
-      }
-
-      query += ` LIMIT ? OFFSET ?`;
-      params.push(limit, offset);
-
-      const data = db.prepare(query).all(...params) as Record<string, unknown>[];
-
-      const countQuery = options?.filter && options.filter.length > 0
-        ? `SELECT COUNT(*) as count FROM ${table} WHERE ${query.split('WHERE')[1].split('LIMIT')[0].trim()}`
-        : `SELECT COUNT(*) as count FROM ${table}`;
-
-      const countParams = options?.filter && options.filter.length > 0
-        ? params.slice(0, -2)
-        : [];
-
-      const countResult = db.prepare(countQuery).get(...countParams) as { count: number };
+      const countResult = db
+        .prepare(`SELECT COUNT(*) AS count FROM ${target}${where.sql}`)
+        .get(...where.params) as { count: number };
 
       return {
         data,
@@ -212,7 +195,7 @@ export class SQLiteAdapter extends BaseAdapter {
       };
     } catch (error) {
       throw new QueryError(
-        `Failed to get records: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to read records from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -223,26 +206,22 @@ export class SQLiteAdapter extends BaseAdapter {
     id: unknown
   ): Promise<Record<string, unknown> | null> {
     const db = this.getDb();
-    const tableInfo = await this.getTable(table);
-
-    if (!tableInfo) {
-      throw new Error(`Table "${table}" not found`);
-    }
-
-    const primaryKey = this.findPrimaryKey(tableInfo);
-    if (!primaryKey) {
-      throw new Error(`No primary key found for table "${table}"`);
-    }
+    const info = this.requireTable(await this.getTable(table), table);
+    const where = buildFilters(sqliteDialect, {
+      filter: buildKeyFilters(info, id),
+    });
 
     try {
       const record = db
-        .prepare(`SELECT * FROM ${table} WHERE ${primaryKey} = ?`)
-        .get(id) as Record<string, unknown> | undefined;
+        .prepare(
+          `SELECT * FROM ${sqliteDialect.quote(table)}${where.sql} LIMIT 1`
+        )
+        .get(...where.params) as Record<string, unknown> | undefined;
 
-      return record || null;
+      return record ?? null;
     } catch (error) {
       throw new QueryError(
-        `Failed to get record: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to read record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -253,29 +232,43 @@ export class SQLiteAdapter extends BaseAdapter {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const db = this.getDb();
+    const info = this.requireTable(await this.getTable(table), table);
+    const target = sqliteDialect.quote(table);
     const columns = Object.keys(data);
-    const placeholders = columns.map(() => '?').join(', ');
-    const values = Object.values(data);
+
+    const statement =
+      columns.length === 0
+        ? `INSERT INTO ${target} DEFAULT VALUES`
+        : `INSERT INTO ${target} (${columns
+            .map((column) => sqliteDialect.quote(column))
+            .join(', ')}) VALUES (${columns
+            .map(() => sqliteDialect.placeholder(0))
+            .join(', ')})`;
 
     try {
-      const result = db
-        .prepare(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`)
-        .run(...values);
+      const result = db.prepare(statement).run(...Object.values(data));
 
-      const tableInfo = await this.getTable(table);
-      const primaryKey = this.findPrimaryKey(tableInfo as TableInfo);
-
-      if (primaryKey) {
-        const insertedRecord = await this.getRecordById(table, result.lastInsertRowid);
-        if (insertedRecord) {
-          return insertedRecord;
+      let id: unknown;
+      if (info.primaryKeys.length > 1) {
+        const compositeKey = Object.fromEntries(
+          info.primaryKeys.map((key) => [key, data[key]])
+        );
+        if (Object.values(compositeKey).every((value) => value !== undefined)) {
+          id = compositeKey;
         }
+      } else if (info.primaryKeys.length === 1) {
+        id = data[info.primaryKeys[0]] ?? result.lastInsertRowid;
+      }
+
+      if (id !== undefined) {
+        const inserted = await this.getRecordById(table, id);
+        if (inserted) return inserted;
       }
 
       return data;
     } catch (error) {
       throw new QueryError(
-        `Failed to insert record: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to insert record into "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -287,25 +280,30 @@ export class SQLiteAdapter extends BaseAdapter {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const db = this.getDb();
-    const tableInfo = await this.getTable(table);
-
-    if (!tableInfo) {
-      throw new Error(`Table "${table}" not found`);
-    }
-
-    const primaryKey = this.findPrimaryKey(tableInfo);
-    if (!primaryKey) {
-      throw new Error(`No primary key found for table "${table}"`);
-    }
-
+    const info = this.requireTable(await this.getTable(table), table);
     const columns = Object.keys(data);
-    const setClause = columns.map((col) => `${col} = ?`).join(', ');
-    const values = [...Object.values(data), id];
+
+    if (columns.length === 0) {
+      const existing = await this.getRecordById(table, id);
+      if (!existing) throw new NotFoundError(table, id);
+      return existing;
+    }
+
+    const assignments = columns.map(
+      (column) => `${sqliteDialect.quote(column)} = ${sqliteDialect.placeholder(0)}`
+    );
+    const where = buildFilters(sqliteDialect, {
+      filter: buildKeyFilters(info, id),
+    });
 
     try {
       const result = db
-        .prepare(`UPDATE ${table} SET ${setClause} WHERE ${primaryKey} = ?`)
-        .run(...values);
+        .prepare(
+          `UPDATE ${sqliteDialect.quote(table)} SET ${assignments.join(
+            ', '
+          )}${where.sql}`
+        )
+        .run(...Object.values(data), ...where.params);
 
       if (result.changes === 0) {
         throw new NotFoundError(table, id);
@@ -318,11 +316,9 @@ export class SQLiteAdapter extends BaseAdapter {
 
       return updatedRecord;
     } catch (error) {
-      if (error instanceof NotFoundError) {
-        throw error;
-      }
+      if (error instanceof NotFoundError) throw error;
       throw new QueryError(
-        `Failed to update record: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to update record in "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -330,31 +326,23 @@ export class SQLiteAdapter extends BaseAdapter {
 
   async deleteRecord(table: string, id: unknown): Promise<void> {
     const db = this.getDb();
-    const tableInfo = await this.getTable(table);
-
-    if (!tableInfo) {
-      throw new Error(`Table "${table}" not found`);
-    }
-
-    const primaryKey = this.findPrimaryKey(tableInfo);
-    if (!primaryKey) {
-      throw new Error(`No primary key found for table "${table}"`);
-    }
+    const info = this.requireTable(await this.getTable(table), table);
+    const where = buildFilters(sqliteDialect, {
+      filter: buildKeyFilters(info, id),
+    });
 
     try {
       const result = db
-        .prepare(`DELETE FROM ${table} WHERE ${primaryKey} = ?`)
-        .run(id);
+        .prepare(`DELETE FROM ${sqliteDialect.quote(table)}${where.sql}`)
+        .run(...where.params);
 
       if (result.changes === 0) {
         throw new NotFoundError(table, id);
       }
     } catch (error) {
-      if (error instanceof NotFoundError) {
-        throw error;
-      }
+      if (error instanceof NotFoundError) throw error;
       throw new QueryError(
-        `Failed to delete record: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to delete record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -364,27 +352,30 @@ export class SQLiteAdapter extends BaseAdapter {
     const db = this.getDb();
 
     try {
-      const isSelect = query.trim().toUpperCase().startsWith('SELECT');
+      const statement = db.prepare(query);
 
-      if (isSelect) {
-        const data = db.prepare(query).all() as Record<string, unknown>[];
-        const fields = data.length > 0 ? Object.keys(data[0]) : undefined;
+      if (statement.reader) {
+        const data = statement.all() as Record<string, unknown>[];
+        const fields =
+          data.length > 0
+            ? Object.keys(data[0])
+            : statement.columns().map((column) => column.name);
 
         return {
           data,
           rowCount: data.length,
           fields,
         };
-      } else {
-        const result = db.prepare(query).run();
-        return {
-          data: [],
-          rowCount: result.changes,
-        };
       }
+
+      const result = statement.run();
+      return {
+        data: [],
+        rowCount: result.changes,
+      };
     } catch (error) {
       throw new QueryError(
-        `Failed to execute raw query: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to execute query: ${error instanceof Error ? error.message : 'Unknown error'}`,
         error
       );
     }
@@ -398,5 +389,17 @@ export class SQLiteAdapter extends BaseAdapter {
       foreignKeys: true,
       fullTextSearch: true,
     };
+  }
+
+  private getDb(): Database.Database {
+    if (!this.db) {
+      throw new ConnectionError('SQLite connection is not established');
+    }
+    return this.db;
+  }
+
+  private requireTable(info: TableInfo | null, name: string): TableInfo {
+    if (!info) throw new TableNotFoundError(name);
+    return info;
   }
 }

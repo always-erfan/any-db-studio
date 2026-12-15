@@ -11,6 +11,7 @@ export {
   AdapterError,
   ConnectionError,
   QueryError,
+  TableNotFoundError,
   NotFoundError,
   ValidationError,
   AdapterNotFoundError,

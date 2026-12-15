@@ -1,12 +1,12 @@
-import type { AdapterConstructor, DBStudioConfig } from '../types';
+import type { DBStudioConfig } from '../types';
 import { AdapterNotFoundError } from './errors';
-import { DatabaseAdapter } from './types';
+import type { AdapterConstructor, DatabaseAdapter } from './types';
 
 class AdapterRegistry {
-  private adapters = new Map<string, AdapterConstructor<any>>();
+  private adapters = new Map<string, AdapterConstructor>();
 
-  register<T>(name: string, adapter: new (connection: T) => DatabaseAdapter): void {
-    this.adapters.set(name, adapter as AdapterConstructor<any>);
+  register<T>(name: string, adapter: AdapterConstructor<T>): void {
+    this.adapters.set(name, adapter as AdapterConstructor);
   }
 
   unregister(name: string): void {

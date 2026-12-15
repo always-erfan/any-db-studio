@@ -1,7 +1,7 @@
-export type DatabaseAdapterType = 
-  | 'postgresql' 
-  | 'mysql' 
-  | 'sqlite' 
+export type DatabaseAdapterType =
+  | 'postgresql'
+  | 'mysql'
+  | 'sqlite'
   | 'mongodb'
   | 'custom';
 
@@ -41,11 +41,17 @@ export interface MongoDBConnectionConfig {
   database: string;
 }
 
-export type ConnectionConfig = 
+/**
+ * Arbitrary connection options for adapters registered at runtime.
+ */
+export type CustomConnectionConfig = Record<string, unknown>;
+
+export type ConnectionConfig =
   | PostgresConnectionConfig
   | MySQLConnectionConfig
   | SQLiteConnectionConfig
-  | MongoDBConnectionConfig;
+  | MongoDBConnectionConfig
+  | CustomConnectionConfig;
 
 export interface StudioConfig {
   port?: number;
