@@ -43,3 +43,10 @@ ui/node_modules/
 # Config
 studio.config.ts
 studio.config.js
+
+# Local database files
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3

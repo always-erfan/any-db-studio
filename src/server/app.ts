@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { z, ZodError } from 'zod';
@@ -65,7 +66,7 @@ const rawQuerySchema = z.object({
   query: z.string().min(1, 'Query must not be empty'),
 });
 
-const recordBodySchema = z.record(z.unknown());
+const recordBodySchema = z.record(z.string(), z.unknown());
 
 async function readBody(c: Context): Promise<unknown> {
   try {
@@ -329,6 +330,9 @@ export function createApp(options: CreateAppOptions): Hono {
 
   if (options.uiDir && indexFile && existsSync(indexFile)) {
     const html = readFileSync(indexFile, 'utf8');
+    const root = relative(process.cwd(), options.uiDir) || '.';
+
+    app.use('*', serveStatic({ root }));
 
     app.get('*', (c) => {
       if (c.req.path.includes('/api/')) {

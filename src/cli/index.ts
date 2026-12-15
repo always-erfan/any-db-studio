@@ -19,14 +19,27 @@ interface CliOptions {
 }
 
 function getVersion(): string {
-  try {
-    const packageJson = JSON.parse(
-      readFileSync(new URL('../package.json', import.meta.url), 'utf8')
-    ) as { version?: string };
-    return packageJson.version ?? '0.0.0';
-  } catch {
-    return '0.0.0';
+  const candidates = ['../package.json', '../../package.json'];
+
+  for (const candidate of candidates) {
+    try {
+      const path = new URL(candidate, import.meta.url);
+      if (!existsSync(path)) continue;
+
+      const packageJson = JSON.parse(readFileSync(path, 'utf8')) as {
+        name?: string;
+        version?: string;
+      };
+
+      if (packageJson.name === 'any-db-studio' && packageJson.version) {
+        return packageJson.version;
+      }
+    } catch {
+      // Try the next candidate.
+    }
   }
+
+  return '0.0.0';
 }
 
 function parsePort(value: string | undefined): number | undefined {
@@ -43,7 +56,6 @@ function parsePort(value: string | undefined): number | undefined {
 function findUiDir(): string | undefined {
   const candidates = [
     fileURLToPath(new URL('../ui', import.meta.url)),
-    resolve(process.cwd(), 'ui/dist'),
     fileURLToPath(new URL('../../ui/dist', import.meta.url)),
   ];
 
