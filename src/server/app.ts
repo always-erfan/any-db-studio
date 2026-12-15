@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { basename, relative, resolve } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
@@ -12,7 +12,13 @@ import type {
   QueryOptions,
   SortCondition,
 } from '../adapters/types';
-import type { DBStudioConfig } from '../types';
+import type {
+  DBStudioConfig,
+  MongoDBConnectionConfig,
+  MySQLConnectionConfig,
+  PostgresConnectionConfig,
+  SQLiteConnectionConfig,
+} from '../types';
 
 export interface CreateAppOptions {
   adapter: DatabaseAdapter;
@@ -190,6 +196,74 @@ function requireParam(c: Context, name: string): string {
   return value;
 }
 
+function describeConnection(
+  config: CreateAppOptions['config']
+): Record<string, string | number> | undefined {
+  if (!config || !('connection' in config) || !config.connection) {
+    return undefined;
+  }
+
+  const connection = config.connection;
+
+  switch (config.adapter) {
+    case 'sqlite': {
+      const { filename } = connection as SQLiteConnectionConfig;
+      return { database: filename, file: basename(filename) };
+    }
+    case 'postgresql': {
+      const pg = connection as PostgresConnectionConfig;
+      if (pg.connectionString) {
+        try {
+          const url = new URL(pg.connectionString);
+          return {
+            host: url.hostname,
+            port: url.port || 5432,
+            database: url.pathname.replace(/^\//, ''),
+            schema: pg.schema ?? 'public',
+          };
+        } catch {
+          return { schema: pg.schema ?? 'public' };
+        }
+      }
+      return {
+        host: pg.host ?? 'localhost',
+        port: pg.port ?? 5432,
+        database: pg.database ?? '',
+        schema: pg.schema ?? 'public',
+      };
+    }
+    case 'mysql': {
+      const mysql = connection as MySQLConnectionConfig;
+      return {
+        host: mysql.host,
+        port: mysql.port ?? 3306,
+        database: mysql.database,
+      };
+    }
+    case 'mongodb': {
+      const mongo = connection as MongoDBConnectionConfig;
+      try {
+        const url = new URL(mongo.uri);
+        return { host: url.host, database: mongo.database };
+      } catch {
+        return { database: mongo.database };
+      }
+    }
+    default:
+      return undefined;
+  }
+}
+
+function injectBaseTags(html: string, basePath: string): string {
+  const href = `${basePath === '/' ? '' : basePath}/`;
+  const escaped = href.replace(/"/g, '&quot;');
+  const tags = `<base href="${escaped}">\n    <meta name="db-studio-base" content="${escaped}">`;
+
+  return html.includes('<head>')
+    ? html.replace('<head>', `<head>\n    ${tags}`)
+    : `${tags}\n${html}`;
+}
+
 function normalizeBasePath(basePath: string | undefined): string {
   if (!basePath || basePath === '/') return '/';
   const withLeadingSlash = basePath.startsWith('/') ? basePath : `/${basePath}`;
@@ -222,6 +296,7 @@ export function createApp(options: CreateAppOptions): Hono {
       adapter: options.config?.adapter ?? 'unknown',
       connected: adapter.isConnected(),
       studio: options.config?.studio,
+      connection: describeConnection(options.config),
       capabilities: adapter.getCapabilities(),
     })
   );
@@ -329,13 +404,22 @@ export function createApp(options: CreateAppOptions): Hono {
     : undefined;
 
   if (options.uiDir && indexFile && existsSync(indexFile)) {
-    const html = readFileSync(indexFile, 'utf8');
+    const html = injectBaseTags(readFileSync(indexFile, 'utf8'), basePath);
     const root = relative(process.cwd(), options.uiDir) || '.';
+    const rewriteRequestPath =
+      basePath === '/'
+        ? undefined
+        : (path: string) => {
+            if (!path.startsWith(basePath)) return path;
+            return path.slice(basePath.length) || '/';
+          };
 
-    app.use('*', serveStatic({ root }));
+    app.get('/', (c) => c.html(html));
+
+    app.use('*', serveStatic({ root, rewriteRequestPath }));
 
     app.get('*', (c) => {
-      if (c.req.path.includes('/api/')) {
+      if (/(^|\/)api(\/|$)/.test(c.req.path)) {
         return c.json(
           { error: { code: 'NOT_FOUND', message: 'API route not found' } },
           404
