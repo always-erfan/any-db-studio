@@ -112,24 +112,6 @@ export interface AdapterCapabilities {
   fullTextSearch: boolean;
 }
 
-export interface AdapterConstructor {
-  new (connection: unknown): DatabaseAdapter;
-}
-export interface PostgresSSLConfig {
-  rejectUnauthorized?: boolean;
-  ca?: string;
-  cert?: string;
-  key?: string;
-}
-
-export interface PostgresConnectionConfig {
-  connectionString?: string;
-  host?: string;
-  port?: number;
-  database?: string;
-  user?: string;
-  password?: string;
-  schema?: string;
-  ssl?: boolean | PostgresSSLConfig;
-  maxConnections?: number;
+export interface AdapterConstructor<T = unknown> {
+  new (connection: T): DatabaseAdapter;
 }

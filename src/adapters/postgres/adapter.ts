@@ -1,7 +1,12 @@
 import type { Pool, PoolConfig } from 'pg';
 import { BaseAdapter } from '../base';
 import { loadDriver } from '../load-driver';
-import { ConnectionError, NotFoundError, QueryError } from '../errors';
+import {
+  ConnectionError,
+  NotFoundError,
+  QueryError,
+  TableNotFoundError,
+} from '../errors';
 import { buildFilters, buildKeyFilters, buildOrderBy, postgresDialect } from '../sql/utils';
 import { introspectTables } from './introspection';
 import type {
@@ -220,7 +225,7 @@ export class PostgreSQLAdapter extends BaseAdapter {
       return {
         data: rows,
         rowCount: last?.rowCount ?? rows.length,
-        fields: last?.fields?.map((field: { name: any; }) => field.name),
+        fields: last?.fields?.map((field: { name: string }) => field.name),
       };
     } catch (error) {
       throw new QueryError(
@@ -281,7 +286,7 @@ export class PostgreSQLAdapter extends BaseAdapter {
   }
 
   private requireTable(info: TableInfo | null, name: string): TableInfo {
-    if (!info) throw new NotFoundError(name, 'schema');
+    if (!info) throw new TableNotFoundError(name);
     return info;
   }
 }

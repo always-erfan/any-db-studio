@@ -1,55 +1,82 @@
-import { pathToFileURL } from 'node:url';
 import { existsSync } from 'node:fs';
-import chalk from 'chalk';
-import { configSchema, ValidatedConfig } from './schema';
 import { resolve } from 'node:path';
+import chalk from 'chalk';
+import { createJiti } from 'jiti';
+import { ZodError } from 'zod';
+import { configSchema, type ValidatedConfig } from './schema';
 
-const CONFIG_FILES = [
+export const CONFIG_FILES = [
   'studio.config.ts',
+  'studio.config.mts',
   'studio.config.js',
   'studio.config.mjs',
-];
+  'studio.config.cjs',
+] as const;
 
-export async function loadConfig(configPath?: string): Promise<ValidatedConfig> {
-  let resolvedPath: string | undefined;
+function formatConfigError(error: unknown): string {
+  if (error instanceof ZodError) {
+    return error.issues
+      .map((issue) => {
+        const path = issue.path.length > 0 ? issue.path.join('.') : 'config';
+        return `  - ${path}: ${issue.message}`;
+      })
+      .join('\n');
+  }
 
-  if (configPath) {
-    resolvedPath = resolve(process.cwd(), configPath);
-    if (!existsSync(resolvedPath)) {
-      throw new Error(`Config file not found: ${resolvedPath}`);
-    }
-  } else {
-    for (const file of CONFIG_FILES) {
-      const fullPath = resolve(process.cwd(), file);
-      if (existsSync(fullPath)) {
-        resolvedPath = fullPath;
-        break;
-      }
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  return String(error);
+}
+
+function findConfigFile(): string {
+  for (const file of CONFIG_FILES) {
+    const fullPath = resolve(process.cwd(), file);
+    if (existsSync(fullPath)) {
+      return fullPath;
     }
   }
 
-  if (!resolvedPath) {
-    throw new Error(
-      `No config file found. Create one of: ${CONFIG_FILES.join(', ')}`
-    );
+  throw new Error(
+    `No config file found in ${process.cwd()}.\nCreate one of: ${CONFIG_FILES.join(
+      ', '
+    )}`
+  );
+}
+
+export async function loadConfig(configPath?: string): Promise<ValidatedConfig> {
+  const resolvedPath = configPath
+    ? resolve(process.cwd(), configPath)
+    : findConfigFile();
+
+  if (!existsSync(resolvedPath)) {
+    throw new Error(`Config file not found: ${resolvedPath}`);
   }
 
   console.log(chalk.blue(`Loading config from: ${resolvedPath}`));
 
   try {
-    const fileUrl = pathToFileURL(resolvedPath).href;
-    const module = await import(fileUrl);
-    const config = module.default || module;
+    const jiti = createJiti(import.meta.url, {
+      interopDefault: true,
+      moduleCache: false,
+    });
+
+    const loaded = (await jiti.import(resolvedPath, {
+      default: true,
+    })) as unknown;
+
+    const config = await Promise.resolve(loaded);
 
     const validatedConfig = configSchema.parse(config);
-    
+
     console.log(chalk.green('✓ Config loaded successfully'));
-    
+
     return validatedConfig;
   } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`Failed to load config: ${error.message}`);
-    }
-    throw error;
+    throw new Error(
+      `Failed to load config:\n${formatConfigError(error)}`,
+      { cause: error }
+    );
   }
 }

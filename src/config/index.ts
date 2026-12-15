@@ -1,2 +1,7 @@
-export { defineConfig, configSchema, type ValidatedConfig } from './schema';
-export { loadConfig } from './loader';
+export {
+  defineConfig,
+  configSchema,
+  type ValidatedConfig,
+  type ConfigInput,
+} from './schema';
+export { loadConfig, CONFIG_FILES } from './loader';
