@@ -51,6 +51,7 @@ export interface TableInfo {
   schema?: string;
   columns: ColumnInfo[];
   rowCount?: number;
+  rowCountIsEstimate?: boolean;
   primaryKeys: string[];
 }
 
@@ -113,4 +114,22 @@ export interface AdapterCapabilities {
 
 export interface AdapterConstructor {
   new (connection: unknown): DatabaseAdapter;
+}
+export interface PostgresSSLConfig {
+  rejectUnauthorized?: boolean;
+  ca?: string;
+  cert?: string;
+  key?: string;
+}
+
+export interface PostgresConnectionConfig {
+  connectionString?: string;
+  host?: string;
+  port?: number;
+  database?: string;
+  user?: string;
+  password?: string;
+  schema?: string;
+  ssl?: boolean | PostgresSSLConfig;
+  maxConnections?: number;
 }

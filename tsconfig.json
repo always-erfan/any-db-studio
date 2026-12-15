@@ -22,6 +22,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "src/test-config.ts"],
+  "include": ["src/**/*", "src/test-config.ts","**/*.ts"],
   "exclude": ["node_modules", "dist", "ui"]
 }
