@@ -39,6 +39,7 @@ coverage/
 # UI build
 ui/dist/
 ui/node_modules/
+.opencode
 
 # Config
 studio.config.ts
