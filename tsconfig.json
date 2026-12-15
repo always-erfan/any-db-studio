@@ -1,8 +1,8 @@
 {
   "compilerOptions": {
-    "target": "esnext",
+    "target": "ES2022",
     "module": "ESNext",
-    "lib": ["ES2024","DOM"],
+    "lib": ["ES2024", "DOM"],
     "moduleResolution": "bundler",
     "resolveJsonModule": true,
     "outDir": "./dist",
@@ -19,9 +19,8 @@
     "noUnusedParameters": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
-    "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["src/**/*", "src/test-config.ts","**/*.ts"],
+  "include": ["src/**/*.ts"],
   "exclude": ["node_modules", "dist", "ui"]
 }
