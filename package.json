@@ -1,6 +1,6 @@
 {
   "name": "any-db-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "A local web-based database studio for SQL and NoSQL databases. One config file to browse tables, edit records, filter data and run raw queries on PostgreSQL, MySQL, SQLite and MongoDB.",
   "type": "module",
   "main": "./dist/index.js",
