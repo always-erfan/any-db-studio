@@ -1,20 +1,21 @@
 # any-db-studio
 
-A universal database management studio for SQL and NoSQL databases. Point it at a database with a single config file and browse tables, inspect columns, and manage records through a local HTTP API (and, once the UI lands, a web dashboard).
+A local web-based database studio for SQL and NoSQL databases. Point it at a database with one config file and get a fast developer UI to browse tables, inspect schemas, edit records, filter and search data, and run raw queries — with support for PostgreSQL, MySQL, SQLite, and MongoDB.
 
-> **Status:** the CLI, configuration system, adapters, and JSON API are implemented and tested. The frontend is the next milestone and is not built yet.
+Everything runs on your machine: no cloud account, no telemetry, and your database credentials stay in your project.
 
 ## Features
 
-- One config file for any supported database.
-- PostgreSQL, MySQL, SQLite, and MongoDB adapters.
-- Browse tables/collections and inspect their columns, primary keys, and foreign keys.
-- Read, create, update, and delete records/documents.
-- Pagination, sorting, filtering, and full-text-style search.
-- Raw query execution (SQL for relational databases, JSON commands for MongoDB).
-- Pluggable adapter registry for custom database drivers.
-- TypeScript config files loaded out of the box.
-- Optional drivers: install only the ones you use.
+- **Built-in web UI** — dark, data-dense developer interface served by the CLI.
+- **Table browser** — inspect columns, types, primary keys, defaults, and foreign keys.
+- **Record management** — create, edit, and delete rows/documents through generated forms or raw JSON.
+- **Powerful data view** — instant search, typed filters, multi-column sorting, and pagination.
+- **Query console** — run SQL statements (or MongoDB JSON commands), view results as a table or JSON, and reuse query history.
+- **One config file** — connect to any supported database with a single `studio.config.ts` (or `.js` / `.mjs` / `.cjs` / `.mts`).
+- **Adapters** — PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, plus a pluggable adapter registry for custom drivers.
+- **Optional drivers** — install only the database driver you actually use.
+- **JSON API** — everything the UI does is available under `/api/*`.
+- **TypeScript-first** — typed config helper, public types, and programmatic API.
 
 ## Requirements
 
@@ -22,11 +23,19 @@ A universal database management studio for SQL and NoSQL databases. Point it at 
 
 ## Installation
 
+Install as a dev dependency in your project:
+
 ```bash
 npm install -D any-db-studio
 ```
 
-Install the driver for the database you want to inspect:
+Or install globally:
+
+```bash
+npm install -g any-db-studio
+```
+
+Then install the driver for the database you want to connect to:
 
 ```bash
 # SQLite
@@ -42,9 +51,11 @@ npm install mysql2
 npm install mongodb
 ```
 
+Drivers are optional peer dependencies and are loaded dynamically, so you only need the one(s) matching your config.
+
 ## Quick start
 
-Create `studio.config.ts` in your project root:
+Create `studio.config.ts` (or `studio.config.mjs`) in your project root:
 
 ```ts
 import { defineConfig } from 'any-db-studio';
@@ -67,9 +78,9 @@ Start the studio:
 npx db-studio
 ```
 
-The server starts on `http://localhost:3000`. Until the UI is built, `/` returns API metadata and `/api/*` exposes the JSON API.
+Open `http://localhost:3000` in your browser. The CLI serves both the web UI and the JSON API from the same server.
 
-You can also add it to your `package.json`:
+You can also add a script to your `package.json`:
 
 ```json
 {
@@ -79,9 +90,11 @@ You can also add it to your `package.json`:
 }
 ```
 
+> **Config export:** the config file must export the configuration with `export default defineConfig({ ... })`. As a convenience, the loader also accepts a top-level `defineConfig({ ... })` call without `export default`, but exporting the default is recommended.
+
 ## Configuration
 
-The config file is discovered automatically from the current working directory. Supported filenames:
+The config file is discovered automatically in the current working directory. Supported filenames:
 
 - `studio.config.ts`
 - `studio.config.mts`
@@ -89,23 +102,27 @@ The config file is discovered automatically from the current working directory. 
 - `studio.config.mjs`
 - `studio.config.cjs`
 
-TypeScript configs are supported in both development and installed-package usage.
+TypeScript config files work in both development and installed-package usage.
 
 ### Common options
 
 ```ts
-export default {
+import { defineConfig } from 'any-db-studio';
+
+export default defineConfig({
   adapter: 'postgresql', // postgresql | mysql | sqlite | mongodb | custom
   connection: {
     /* adapter-specific options */
   },
   studio: {
-    port: 3000,       // default: 3000
+    port: 3000,        // default: 3000
     host: 'localhost', // default: localhost
-    basePath: '/',    // default: /
+    basePath: '/',     // default: /
   },
-};
+});
 ```
+
+When `basePath` is set (for example `/studio`), both the UI and API are served under that prefix.
 
 ### SQLite
 
@@ -163,7 +180,7 @@ export default defineConfig({
     password: 'password',
     ssl: false,
     maxConnections: 5,
-    // MySQL 8's default auth needs this over plain TCP.
+    // MySQL 8's default authentication needs this over plain TCP.
     // Set to false when connecting over TLS.
     allowPublicKeyRetrieval: true,
   },
@@ -182,11 +199,11 @@ export default defineConfig({
 });
 ```
 
-MongoDB collections behave like tables. Their columns are inferred from a sample of documents, and `_id` is treated as the primary key.
+Collections behave like tables. Column metadata is inferred from a sample of documents, and `_id` is treated as the primary key.
 
 ### Custom adapters
 
-Register an adapter programmatically before creating the server:
+Register an adapter programmatically before starting the server:
 
 ```ts
 import { adapterRegistry, createApp } from 'any-db-studio';
@@ -195,6 +212,28 @@ adapterRegistry.register('custom', MyAdapter);
 ```
 
 The adapter must implement the exported `DatabaseAdapter` interface.
+
+## Web UI
+
+The built-in interface is included in the npm package and is served automatically by `db-studio`.
+
+- **Overview** — connection summary, adapter capabilities, table/row/column statistics, and quick access to every table.
+- **Tables** — browse records with search, typed filters, column sorting, pagination, and an expandable schema strip.
+- **Record editor** — create and update records with type-aware form fields, nullable toggles, or a raw JSON editor.
+- **Query console** — execute SQL (or MongoDB commands), switch between table and JSON result views, and reload recent queries from history.
+- **Responsive layout** — collapsible navigation drawer on smaller screens.
+
+Keyboard shortcuts:
+
+| Shortcut | Action |
+| --- | --- |
+| `G` then `O` | Go to overview |
+| `G` then `Q` | Go to query console |
+| `/` | Focus table search |
+| `?` | Show keyboard shortcuts |
+| `Ctrl`/`⌘` + `Enter` | Run query in the console |
+| `Enter` | Open the focused record row |
+| `Esc` | Close dialog, menu, or drawer |
 
 ## CLI
 
@@ -212,12 +251,12 @@ db-studio [options]
 
 ## HTTP API
 
-All endpoints return JSON. Errors use the shape `{ "error": { "code": "...", "message": "..." } }`.
+All API endpoints return JSON. Errors use the shape `{ "error": { "code": "...", "message": "..." } }`.
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Server and connection health |
-| `GET` | `/api/info` | Studio version, adapter, capabilities |
+| `GET` | `/api/info` | Studio version, adapter, connection summary, capabilities |
 | `GET` | `/api/capabilities` | Adapter capabilities |
 | `GET` | `/api/tables` | List tables/collections |
 | `GET` | `/api/tables/:table` | Inspect a table/collection |
@@ -286,7 +325,12 @@ import { serve } from '@hono/node-server';
 const adapter = new SQLiteAdapter({ filename: './data/app.db' });
 await adapter.connect();
 
-const app = createApp({ adapter, version: '0.1.0' });
+const app = createApp({
+  adapter,
+  version: '1.0.0',
+  uiDir: './dist/ui', // optional: serve the built web UI
+});
+
 serve({ fetch: app.fetch, port: 3000, hostname: 'localhost' });
 ```
 
@@ -294,14 +338,23 @@ serve({ fetch: app.fetch, port: 3000, hostname: 'localhost' });
 
 ```bash
 npm install
-npm run dev        # run the CLI with tsx watch
+npm --prefix ui install  # install frontend dependencies once
+
+npm run dev              # run the CLI with tsx watch
 npm run typecheck
 npm run lint
 npm test
-npm run build      # builds dist/index.js and dist/cli/index.js
+npm run build            # build server bundles and copy the UI into dist/ui
 ```
 
 Create a `studio.config.ts` in the repository root before running `npm run dev`.
+
+For frontend development with hot reload:
+
+```bash
+npm run dev -- --port 3000        # terminal 1: API server
+npm --prefix ui run dev           # terminal 2: Vite dev server on :5173
+```
 
 ## Project structure
 
@@ -314,9 +367,13 @@ src/
     sqlite.ts
   cli/               db-studio command
   config/            Config schema and loader
-  server/            Hono JSON API
+  server/            Hono JSON API and UI serving
   types/             Public configuration types
   index.ts           Package entry point
+ui/
+  src/               React + Tailwind web interface
+scripts/
+  build-ui.mjs       Builds the UI and copies it into dist/ui
 ```
 
 ## Roadmap
@@ -325,8 +382,9 @@ src/
 - [x] Adapter interface and registry
 - [x] SQLite, PostgreSQL, MySQL, and MongoDB adapters
 - [x] CLI and JSON API
-- [ ] Web UI
-- [ ] Publishing workflow and release automation
+- [x] Web UI
+- [x] Published on npm
+- [ ] Additional database adapters
 
 ## License
 
