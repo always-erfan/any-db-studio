@@ -376,16 +376,6 @@ scripts/
   build-ui.mjs       Builds the UI and copies it into dist/ui
 ```
 
-## Roadmap
-
-- [x] Config system and validation
-- [x] Adapter interface and registry
-- [x] SQLite, PostgreSQL, MySQL, and MongoDB adapters
-- [x] CLI and JSON API
-- [x] Web UI
-- [x] Published on npm
-- [ ] Additional database adapters
-
 ## License
 
 MIT
