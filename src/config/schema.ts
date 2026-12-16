@@ -96,8 +96,36 @@ export const configSchema = z.discriminatedUnion('adapter', [
 export type ValidatedConfig = z.output<typeof configSchema>;
 export type ConfigInput = z.input<typeof configSchema>;
 
+const capturedConfigKey = Symbol.for('any-db-studio.captured-config');
+
+function configStore(): Record<PropertyKey, unknown> {
+  return globalThis as unknown as Record<PropertyKey, unknown>;
+}
+
+/**
+ * Clear the side-channel value written by `defineConfig`.
+ * Used by the loader before importing a config file.
+ */
+export function clearCapturedConfig(): void {
+  delete configStore()[capturedConfigKey];
+}
+
+/**
+ * Read the last value passed to `defineConfig` in this process.
+ * Allows config files that call `defineConfig({...})` without exporting it.
+ */
+export function getCapturedConfig(): unknown {
+  const entry = configStore()[capturedConfigKey];
+  if (entry && typeof entry === 'object' && 'value' in entry) {
+    return (entry as { value?: unknown }).value;
+  }
+  return undefined;
+}
+
 export function defineConfig(config: ConfigInput): ValidatedConfig {
-  return configSchema.parse(config);
+  const validated = configSchema.parse(config);
+  configStore()[capturedConfigKey] = { value: validated };
+  return validated;
 }
 
 /**
