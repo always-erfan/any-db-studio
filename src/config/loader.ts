@@ -3,7 +3,12 @@ import { resolve } from 'node:path';
 import chalk from 'chalk';
 import { createJiti } from 'jiti';
 import { ZodError } from 'zod';
-import { configSchema, type ValidatedConfig } from './schema';
+import {
+  clearCapturedConfig,
+  configSchema,
+  getCapturedConfig,
+  type ValidatedConfig,
+} from './schema';
 
 export const CONFIG_FILES = [
   'studio.config.ts',
@@ -45,6 +50,17 @@ function findConfigFile(): string {
   );
 }
 
+function extractDefault(namespace: unknown): unknown {
+  if (
+    namespace &&
+    typeof namespace === 'object' &&
+    'default' in namespace
+  ) {
+    return (namespace as { default?: unknown }).default;
+  }
+  return undefined;
+}
+
 export async function loadConfig(configPath?: string): Promise<ValidatedConfig> {
   const resolvedPath = configPath
     ? resolve(process.cwd(), configPath)
@@ -57,16 +73,25 @@ export async function loadConfig(configPath?: string): Promise<ValidatedConfig> 
   console.log(chalk.blue(`Loading config from: ${resolvedPath}`));
 
   try {
+    clearCapturedConfig();
+
     const jiti = createJiti(import.meta.url, {
       interopDefault: true,
       moduleCache: false,
     });
 
-    const loaded = (await jiti.import(resolvedPath, {
-      default: true,
-    })) as unknown;
+    const namespace = (await jiti.import(resolvedPath)) as unknown;
+    let config = await Promise.resolve(extractDefault(namespace));
 
-    const config = await Promise.resolve(loaded);
+    if (config === undefined) {
+      config = await Promise.resolve(getCapturedConfig());
+    }
+
+    if (config === undefined) {
+      throw new Error(
+        'Config file has no exported configuration. Add `export default defineConfig({ ... })` to your config file.'
+      );
+    }
 
     const validatedConfig = configSchema.parse(config);
 
