@@ -211,7 +211,7 @@ import { adapterRegistry, createApp } from 'any-db-studio';
 adapterRegistry.register('custom', MyAdapter);
 ```
 
-The adapter must implement the exported `DatabaseAdapter` interface.
+The adapter must implement the exported `DatabaseAdapter` interface. SQL adapters can extend `BaseSqlAdapter` and provide a dialect, table-name qualification, and a normalized `execute()` method; the shared CRUD, filtering, sorting, and pagination logic is handled by the base class.
 
 ## Web UI
 

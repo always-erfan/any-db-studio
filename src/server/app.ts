@@ -1,24 +1,19 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, relative, resolve } from 'node:path';
-import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
-import { z, ZodError } from 'zod';
-import { AdapterError, ValidationError } from '../adapters/errors';
-import type {
-  DatabaseAdapter,
-  FilterCondition,
-  FilterOperator,
-  QueryOptions,
-  SortCondition,
-} from '../adapters/types';
-import type {
-  DBStudioConfig,
-  MongoDBConnectionConfig,
-  MySQLConnectionConfig,
-  PostgresConnectionConfig,
-  SQLiteConnectionConfig,
-} from '../types';
+import { ZodError } from 'zod';
+import { AdapterError } from '../adapters/errors';
+import type { DatabaseAdapter } from '../adapters/types';
+import type { DBStudioConfig } from '../types';
+import { describeConnection } from './connection-info';
+import { normalizeBasePath, registerRootRoutes } from './ui';
+import {
+  parseQueryOptions,
+  parseRecordId,
+  rawQuerySchema,
+  readBody,
+  recordBodySchema,
+  requireParam,
+} from './validation';
 
 export interface CreateAppOptions {
   adapter: DatabaseAdapter;
@@ -27,150 +22,6 @@ export interface CreateAppOptions {
   version?: string;
   uiDir?: string;
   basePath?: string;
-}
-
-const filterOperators = [
-  'eq',
-  'neq',
-  'gt',
-  'gte',
-  'lt',
-  'lte',
-  'like',
-  'ilike',
-  'in',
-  'not_in',
-  'is_null',
-  'is_not_null',
-] as const satisfies readonly FilterOperator[];
-
-const filterSchema = z.array(
-  z.object({
-    field: z.string().min(1),
-    operator: z.enum(filterOperators),
-    value: z.unknown().optional(),
-  })
-);
-
-const sortSchema = z.array(
-  z.object({
-    field: z.string().min(1),
-    direction: z.enum(['asc', 'desc']).default('asc'),
-  })
-);
-
-const queryStringSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(1000).optional(),
-  offset: z.coerce.number().int().min(0).optional(),
-  sort: z.string().optional(),
-  filter: z.string().optional(),
-  search: z.string().optional(),
-  searchFields: z.string().optional(),
-});
-
-const rawQuerySchema = z.object({
-  query: z.string().min(1, 'Query must not be empty'),
-});
-
-const recordBodySchema = z.record(z.string(), z.unknown());
-
-async function readBody(c: Context): Promise<unknown> {
-  try {
-    return await c.req.json();
-  } catch {
-    throw new ValidationError('Request body must be valid JSON');
-  }
-}
-
-function parseJson(value: string, label: string): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    throw new ValidationError(`Invalid JSON provided for "${label}"`);
-  }
-}
-
-function parseSort(raw: string | undefined): SortCondition[] | undefined {
-  if (!raw) return undefined;
-
-  if (raw.trim().startsWith('[')) {
-    const parsed = parseJson(raw, 'sort');
-    return sortSchema.parse(parsed);
-  }
-
-  return raw
-    .split(',')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .map((part) => {
-      const [field, direction] = part.split(':');
-      if (!field) {
-        throw new ValidationError(`Invalid sort expression: "${part}"`);
-      }
-      if (direction && direction !== 'asc' && direction !== 'desc') {
-        throw new ValidationError(
-          `Invalid sort direction "${direction}" for field "${field}"`
-        );
-      }
-      return {
-        field,
-        direction: (direction ?? 'asc') as SortCondition['direction'],
-      };
-    });
-}
-
-function parseFilter(raw: string | undefined): FilterCondition[] | undefined {
-  if (!raw) return undefined;
-
-  const parsed = parseJson(raw, 'filter');
-  return filterSchema.parse(parsed).map((item) => ({
-    ...item,
-    value: item.value,
-  }));
-}
-
-function parseSearchFields(raw: string | undefined): string[] | undefined {
-  if (!raw) return undefined;
-
-  if (raw.trim().startsWith('[')) {
-    const parsed = parseJson(raw, 'searchFields');
-    return z.array(z.string().min(1)).parse(parsed);
-  }
-
-  return raw
-    .split(',')
-    .map((field) => field.trim())
-    .filter(Boolean);
-}
-
-function parseQueryOptions(query: Record<string, string>): QueryOptions {
-  const parsed = queryStringSchema.parse(query);
-
-  return {
-    limit: parsed.limit,
-    offset: parsed.offset,
-    sort: parseSort(parsed.sort),
-    filter: parseFilter(parsed.filter),
-    search: parsed.search,
-    searchFields: parseSearchFields(parsed.searchFields),
-  };
-}
-
-function parseRecordId(raw: string): unknown {
-  let id = raw;
-
-  try {
-    id = decodeURIComponent(raw);
-  } catch {
-    // Keep the original value when it is not valid percent-encoding.
-  }
-
-  const trimmed = id.trim();
-  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    return parseJson(trimmed, 'record id');
-  }
-
-  return id;
 }
 
 function statusForError(error: AdapterError): 400 | 404 | 500 | 503 {
@@ -188,91 +39,11 @@ function statusForError(error: AdapterError): 400 | 404 | 500 | 503 {
   }
 }
 
-function requireParam(c: Context, name: string): string {
-  const value = c.req.param(name);
-  if (!value) {
-    throw new ValidationError(`Missing route parameter "${name}"`);
-  }
-  return value;
-}
-
-function describeConnection(
-  config: CreateAppOptions['config']
-): Record<string, string | number> | undefined {
-  if (!config || !('connection' in config) || !config.connection) {
-    return undefined;
-  }
-
-  const connection = config.connection;
-
-  switch (config.adapter) {
-    case 'sqlite': {
-      const { filename } = connection as SQLiteConnectionConfig;
-      return { database: filename, file: basename(filename) };
-    }
-    case 'postgresql': {
-      const pg = connection as PostgresConnectionConfig;
-      if (pg.connectionString) {
-        try {
-          const url = new URL(pg.connectionString);
-          return {
-            host: url.hostname,
-            port: url.port || 5432,
-            database: url.pathname.replace(/^\//, ''),
-            schema: pg.schema ?? 'public',
-          };
-        } catch {
-          return { schema: pg.schema ?? 'public' };
-        }
-      }
-      return {
-        host: pg.host ?? 'localhost',
-        port: pg.port ?? 5432,
-        database: pg.database ?? '',
-        schema: pg.schema ?? 'public',
-      };
-    }
-    case 'mysql': {
-      const mysql = connection as MySQLConnectionConfig;
-      return {
-        host: mysql.host,
-        port: mysql.port ?? 3306,
-        database: mysql.database,
-      };
-    }
-    case 'mongodb': {
-      const mongo = connection as MongoDBConnectionConfig;
-      try {
-        const url = new URL(mongo.uri);
-        return { host: url.host, database: mongo.database };
-      } catch {
-        return { database: mongo.database };
-      }
-    }
-    default:
-      return undefined;
-  }
-}
-
-function injectBaseTags(html: string, basePath: string): string {
-  const href = `${basePath === '/' ? '' : basePath}/`;
-  const escaped = href.replace(/"/g, '&quot;');
-  const tags = `<base href="${escaped}">\n    <meta name="db-studio-base" content="${escaped}">`;
-
-  return html.includes('<head>')
-    ? html.replace('<head>', `<head>\n    ${tags}`)
-    : `${tags}\n${html}`;
-}
-
-function normalizeBasePath(basePath: string | undefined): string {
-  if (!basePath || basePath === '/') return '/';
-  const withLeadingSlash = basePath.startsWith('/') ? basePath : `/${basePath}`;
-  return withLeadingSlash.replace(/\/+$/, '') || '/';
-}
-
 export function createApp(options: CreateAppOptions): Hono {
   const { adapter } = options;
-  const basePath = normalizeBasePath(options.basePath ?? options.config?.studio?.basePath);
+  const basePath = normalizeBasePath(
+    options.basePath ?? options.config?.studio?.basePath
+  );
 
   const app = basePath === '/' ? new Hono() : new Hono().basePath(basePath);
 
@@ -399,59 +170,12 @@ export function createApp(options: CreateAppOptions): Hono {
     return c.json(result);
   });
 
-  const indexFile = options.uiDir
-    ? resolve(options.uiDir, 'index.html')
-    : undefined;
-
-  if (options.uiDir && indexFile && existsSync(indexFile)) {
-    const html = injectBaseTags(readFileSync(indexFile, 'utf8'), basePath);
-    const root = relative(process.cwd(), options.uiDir) || '.';
-    const rewriteRequestPath =
-      basePath === '/'
-        ? undefined
-        : (path: string) => {
-            if (!path.startsWith(basePath)) return path;
-            return path.slice(basePath.length) || '/';
-          };
-
-    app.get('/', (c) => c.html(html));
-
-    app.use('*', serveStatic({ root, rewriteRequestPath }));
-
-    app.get('*', (c) => {
-      if (/(^|\/)api(\/|$)/.test(c.req.path)) {
-        return c.json(
-          { error: { code: 'NOT_FOUND', message: 'API route not found' } },
-          404
-        );
-      }
-      return c.html(html);
-    });
-  } else {
-    app.get('/', (c) =>
-      c.json({
-        name: options.name ?? 'any-db-studio',
-        version: options.version ?? '0.0.0',
-        status: 'running',
-        message:
-          'The web UI is not built yet. The JSON API is available under /api.',
-        api: `${basePath === '/' ? '' : basePath}/api`,
-        endpoints: [
-          'GET /api/health',
-          'GET /api/info',
-          'GET /api/capabilities',
-          'GET /api/tables',
-          'GET /api/tables/:table',
-          'GET /api/tables/:table/records',
-          'GET /api/tables/:table/records/:id',
-          'POST /api/tables/:table/records',
-          'PATCH /api/tables/:table/records/:id',
-          'DELETE /api/tables/:table/records/:id',
-          'POST /api/query',
-        ],
-      })
-    );
-  }
+  registerRootRoutes(app, {
+    uiDir: options.uiDir,
+    basePath,
+    name: options.name,
+    version: options.version,
+  });
 
   app.notFound((c) =>
     c.json({ error: { code: 'NOT_FOUND', message: 'Route not found' } }, 404)

@@ -1,6 +1,6 @@
 import { Funnel, Plus, Trash, X } from '@phosphor-icons/react';
 import type { ColumnInfo, FilterOperator } from '../lib/types';
-import { cn, operatorNeedsValue } from '../lib/utils';
+import { createId, cn, operatorNeedsValue } from '../lib/utils';
 
 export interface FilterDraft {
   id: string;
@@ -30,13 +30,6 @@ const operators: { value: FilterOperator; label: string }[] = [
   { value: 'is_null', label: 'is null' },
   { value: 'is_not_null', label: 'is not null' },
 ];
-
-function createId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
 
 export function createFilterDraft(field: string): FilterDraft {
   return {

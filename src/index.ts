@@ -8,6 +8,7 @@ export {
 } from './config/index';
 export {
   BaseAdapter,
+  BaseSqlAdapter,
   SQLiteAdapter,
   PostgreSQLAdapter,
   MySQLAdapter,
@@ -59,3 +60,4 @@ export type {
   SortCondition,
   SortDirection,
 } from './adapters/index';
+export type { SqlExecution } from './adapters/sql/executor';

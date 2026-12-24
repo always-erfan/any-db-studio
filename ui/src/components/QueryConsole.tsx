@@ -16,11 +16,14 @@ import type {
   RawQueryResult,
   TableInfo,
 } from '../lib/types';
-import { api, ApiError } from '../lib/api';
+import { adapterMeta } from '../lib/adapters';
+import { api } from '../lib/api';
+import { getErrorMessage } from '../lib/errors';
 import { useLocalStorageState } from '../lib/hooks';
 import {
   cn,
   copyText,
+  createId,
   displayCell,
   formatDuration,
   formatNumber,
@@ -45,45 +48,13 @@ interface HistoryEntry {
   failed: boolean;
 }
 
-function createId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-function quoteIdentifier(name: string, adapter?: AdapterType): string {
-  if (adapter === 'mysql') {
-    return `\`${name.replace(/`/g, '``')}\``;
-  }
-  return `"${name.replace(/"/g, '""')}"`;
-}
-
-function sampleQuery(
-  adapter: AdapterType | undefined,
-  tables: TableInfo[]
-): string {
-  const first = tables[0]?.name ?? 'your_table';
-
-  if (adapter === 'mongodb') {
-    return JSON.stringify({ find: first, limit: 50 }, null, 2);
-  }
-
-  return `SELECT * FROM ${quoteIdentifier(first, adapter)} LIMIT 50;`;
-}
-
-function errorMessage(reason: unknown): string {
-  if (reason instanceof ApiError) return reason.message;
-  if (reason instanceof Error) return reason.message;
-  return 'The query could not be executed.';
-}
-
 export function QueryConsole({
   adapter,
   tables,
   capabilities,
 }: QueryConsoleProps) {
   const { push } = useToast();
+  const meta = adapterMeta(adapter);
   const [query, setQuery] = useState('');
   const [result, setResult] = useState<RawQueryResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +117,9 @@ export function QueryConsole({
       const elapsed = performance.now() - startedAt;
       setResult(null);
       setDuration(elapsed);
-      setError(errorMessage(reason));
+      setError(
+        getErrorMessage(reason, 'The query could not be executed.')
+      );
       setHistory((current) =>
         [
           {
@@ -173,7 +146,7 @@ export function QueryConsole({
   };
 
   const loadSample = () => {
-    setQuery(sampleQuery(adapter, tables));
+    setQuery(meta.sampleQuery(tables));
     setError(null);
   };
 
@@ -202,9 +175,7 @@ export function QueryConsole({
               Query console
             </h1>
             <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted">
-              {adapter === 'mongodb'
-                ? 'Send JSON database commands directly to MongoDB.'
-                : 'Run arbitrary SQL against the connected database. Use it for migrations, aggregates and quick checks.'}
+              {meta.queryDescription}
             </p>
           </div>
 
@@ -257,10 +228,10 @@ export function QueryConsole({
             <div className="flex items-center gap-2">
               <Code size={14} className="text-muted" />
               <span className="text-xs font-semibold text-ink">
-                {adapter === 'mongodb' ? 'Command' : 'SQL'}
+                {meta.queryTitle}
               </span>
               <span className="font-mono text-[9px] text-faint">
-                {adapter === 'mongodb' ? 'JSON' : 'statement'}
+                {meta.queryKind}
               </span>
             </div>
             <span className="hidden items-center gap-1 text-[10px] text-faint sm:inline-flex">
@@ -279,11 +250,7 @@ export function QueryConsole({
             spellCheck={false}
             rows={8}
             aria-label="Query editor"
-            placeholder={
-              adapter === 'mongodb'
-                ? '{ "find": "users", "limit": 50 }'
-                : 'SELECT * FROM users LIMIT 50;'
-            }
+            placeholder={meta.queryPlaceholder}
             className="block min-h-40 w-full resize-y border-0 bg-canvas/60 p-3 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-faint disabled:opacity-50"
           />
 
@@ -536,11 +503,7 @@ export function QueryConsole({
             <EmptyState
               icon={TerminalWindow}
               title="Ready when you are"
-              description={
-                adapter === 'mongodb'
-                  ? 'Write a JSON database command and press Run, or load a sample find command.'
-                  : 'Write a SQL statement and press Run, or load a sample query for the first table.'
-              }
+              description={meta.emptyQueryDescription}
               className="py-10"
             />
           )}

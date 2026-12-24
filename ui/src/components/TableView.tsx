@@ -18,7 +18,7 @@ import type {
   SortCondition,
   TableInfo,
 } from '../lib/types';
-import { api, ApiError } from '../lib/api';
+import { api } from '../lib/api';
 import {
   cn,
   formatNumber,
@@ -28,6 +28,7 @@ import {
   parseFilterValue,
   summarizeRecord,
 } from '../lib/utils';
+import { getErrorMessage } from '../lib/errors';
 import { useDebouncedValue, useLocalStorageState } from '../lib/hooks';
 import { DataGrid } from './DataGrid';
 import { RecordForm } from './RecordForm';
@@ -74,11 +75,8 @@ function toFilterConditions(
   return conditions;
 }
 
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message;
-  if (error instanceof Error) return error.message;
-  return 'Something went wrong while talking to the studio server.';
-}
+const RECORD_ERROR_FALLBACK =
+  'Something went wrong while talking to the studio server.';
 
 export function TableView({
   tableName,
@@ -145,7 +143,7 @@ export function TableView({
         if (!cancelled) setTable(response.data);
       })
       .catch((reason: unknown) => {
-        if (!cancelled) setTableError(errorMessage(reason));
+        if (!cancelled) setTableError(getErrorMessage(reason, RECORD_ERROR_FALLBACK));
       });
 
     return () => {
@@ -179,7 +177,7 @@ export function TableView({
         if (!cancelled) {
           setRows([]);
           setTotal(0);
-          setError(errorMessage(reason));
+          setError(getErrorMessage(reason, RECORD_ERROR_FALLBACK));
         }
       })
       .finally(() => {
@@ -268,7 +266,7 @@ export function TableView({
       refresh();
       onRecordsChanged();
     } catch (reason: unknown) {
-      setFormError(errorMessage(reason));
+      setFormError(getErrorMessage(reason, RECORD_ERROR_FALLBACK));
     } finally {
       setSaving(false);
     }
@@ -292,7 +290,7 @@ export function TableView({
     } catch (reason: unknown) {
       push({
         title: 'Could not delete record',
-        description: errorMessage(reason),
+        description: getErrorMessage(reason, RECORD_ERROR_FALLBACK),
         tone: 'error',
       });
     } finally {
