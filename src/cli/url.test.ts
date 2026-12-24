@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildStudioUrl, formatHostForUrl } from './url';
+import { buildStudioUrl, formatHostForUrl, resolveDisplayHost } from './url';
 
 describe('CLI URL formatting', () => {
   it('formats hostnames and IPv4 addresses without brackets', () => {
@@ -23,5 +23,30 @@ describe('CLI URL formatting', () => {
 
   it('does not add a trailing slash for the root base path', () => {
     expect(buildStudioUrl('::1', 3000, '/')).toBe('http://[::1]:3000');
+  });
+
+  it('displays loopback and wildcard binds as localhost', () => {
+    expect(resolveDisplayHost('localhost', '::1')).toBe('localhost');
+    expect(resolveDisplayHost('::1', '::1')).toBe('localhost');
+    expect(resolveDisplayHost('127.0.0.1', '127.0.0.1')).toBe('localhost');
+    expect(resolveDisplayHost('127.0.0.1', '127.0.0.2')).toBe('localhost');
+    expect(resolveDisplayHost('0.0.0.0', '0.0.0.0')).toBe('localhost');
+    expect(resolveDisplayHost('::', '::')).toBe('localhost');
+    expect(resolveDisplayHost('localhost', '::ffff:127.0.0.1')).toBe(
+      'localhost'
+    );
+    expect(resolveDisplayHost('[::1]', '::1')).toBe('localhost');
+
+    expect(
+      buildStudioUrl(resolveDisplayHost('localhost', '::1'), 3000)
+    ).toBe('http://localhost:3000');
+  });
+
+  it('keeps explicit non-local addresses and formats IPv6 correctly', () => {
+    expect(resolveDisplayHost('0.0.0.0', '192.168.1.10')).toBe('192.168.1.10');
+    expect(resolveDisplayHost('::1', '2001:db8::1')).toBe('2001:db8::1');
+    expect(
+      buildStudioUrl(resolveDisplayHost('::1', '2001:db8::1'), 3000)
+    ).toBe('http://[2001:db8::1]:3000');
   });
 });
