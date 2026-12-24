@@ -5,6 +5,7 @@ import { MySQLAdapter } from './mysql';
 import { MongoDBAdapter } from './mongodb';
 
 export { BaseAdapter } from './base';
+export { BaseSqlAdapter } from './sql/adapter';
 export { SQLiteAdapter } from './sqlite';
 export { PostgreSQLAdapter } from './postgres';
 export { MySQLAdapter } from './mysql';

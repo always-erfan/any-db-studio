@@ -1,24 +1,18 @@
 import type { Pool, PoolConfig } from 'pg';
-import { BaseAdapter } from '../base';
 import { loadDriver } from '../load-driver';
-import {
-  ConnectionError,
-  NotFoundError,
-  QueryError,
-  TableNotFoundError,
-} from '../errors';
-import { buildFilters, buildKeyFilters, buildOrderBy, postgresDialect } from '../sql/utils';
+import { ConnectionError, QueryError } from '../errors';
+import { BaseSqlAdapter } from '../sql/adapter';
+import type { SqlExecution } from '../sql/executor';
+import { postgresDialect, type SqlDialect } from '../sql/utils';
 import { introspectTables } from './introspection';
 import type {
   AdapterCapabilities,
-  QueryOptions,
-  QueryResult,
   RawQueryResult,
   TableInfo,
 } from '../types';
 import type { PostgresConnectionConfig } from '../../types';
 
-export class PostgreSQLAdapter extends BaseAdapter {
+export class PostgreSQLAdapter extends BaseSqlAdapter {
   private pool: Pool | null = null;
   private tables: TableInfo[] | null = null;
 
@@ -38,7 +32,9 @@ export class PostgreSQLAdapter extends BaseAdapter {
     } catch (error) {
       this.pool = null;
       throw new ConnectionError(
-        `Failed to connect to PostgreSQL: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to connect to PostgreSQL: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -60,7 +56,9 @@ export class PostgreSQLAdapter extends BaseAdapter {
       return this.tables;
     } catch (error) {
       throw new QueryError(
-        `Failed to introspect database: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to introspect database: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -75,141 +73,6 @@ export class PostgreSQLAdapter extends BaseAdapter {
       tables.find((item) => item.name === table) ??
       null
     );
-  }
-
-  async getRecords(table: string, options: QueryOptions = {}): Promise<QueryResult> {
-    const pool = this.getPool();
-    const defaults = this.getDefaultQueryOptions();
-    const limit = options.limit ?? defaults.limit;
-    const offset = options.offset ?? defaults.offset;
-    const target = this.qualify(table);
-
-    const where = buildFilters(postgresDialect, options);
-    const orderBy = buildOrderBy(postgresDialect, options.sort);
-    const limitPlaceholder = postgresDialect.placeholder(where.params.length + 1);
-    const offsetPlaceholder = postgresDialect.placeholder(where.params.length + 2);
-
-    try {
-      const [rows, count] = await Promise.all([
-        pool.query(
-          `SELECT * FROM ${target}${where.sql}${orderBy} LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`,
-          [...where.params, limit, offset]
-        ),
-        pool.query(`SELECT COUNT(*) AS count FROM ${target}${where.sql}`, where.params),
-      ]);
-
-      return {
-        data: rows.rows as Record<string, unknown>[],
-        total: Number(count.rows[0]?.count ?? 0),
-        limit,
-        offset,
-      };
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read records from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async getRecordById(table: string, id: unknown): Promise<Record<string, unknown> | null> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(postgresDialect, { filter: buildKeyFilters(info, id) });
-
-    try {
-      const result = await this.getPool().query(
-        `SELECT * FROM ${this.qualify(table)}${where.sql} LIMIT 1`,
-        where.params
-      );
-      return (result.rows[0] as Record<string, unknown>) ?? null;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async insertRecord(table: string, data: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const columns = Object.keys(data);
-    const target = this.qualify(table);
-
-    const statement =
-      columns.length === 0
-        ? `INSERT INTO ${target} DEFAULT VALUES RETURNING *`
-        : `INSERT INTO ${target} (${columns.map((column) => postgresDialect.quote(column)).join(', ')})
-           VALUES (${columns.map((_, index) => postgresDialect.placeholder(index + 1)).join(', ')})
-           RETURNING *`;
-
-    try {
-      const result = await this.getPool().query(statement, Object.values(data));
-      return result.rows[0] as Record<string, unknown>;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to insert record into "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async updateRecord(
-    table: string,
-    id: unknown,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const columns = Object.keys(data);
-
-    if (columns.length === 0) {
-      const existing = await this.getRecordById(table, id);
-      if (!existing) throw new NotFoundError(table, id);
-      return existing;
-    }
-
-    const assignments = columns.map(
-      (column, index) => `${postgresDialect.quote(column)} = ${postgresDialect.placeholder(index + 1)}`
-    );
-
-    const where = buildFilters(
-      postgresDialect,
-      { filter: buildKeyFilters(info, id) },
-      columns.length + 1
-    );
-
-    try {
-      const result = await this.getPool().query(
-        `UPDATE ${this.qualify(table)} SET ${assignments.join(', ')}${where.sql} RETURNING *`,
-        [...Object.values(data), ...where.params]
-      );
-
-      if (result.rowCount === 0) throw new NotFoundError(table, id);
-      return result.rows[0] as Record<string, unknown>;
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to update record in "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async deleteRecord(table: string, id: unknown): Promise<void> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(postgresDialect, { filter: buildKeyFilters(info, id) });
-
-    try {
-      const result = await this.getPool().query(
-        `DELETE FROM ${this.qualify(table)}${where.sql}`,
-        where.params
-      );
-      if (result.rowCount === 0) throw new NotFoundError(table, id);
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to delete record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
   }
 
   async executeRaw(query: string): Promise<RawQueryResult> {
@@ -229,7 +92,9 @@ export class PostgreSQLAdapter extends BaseAdapter {
       };
     } catch (error) {
       throw new QueryError(
-        `Failed to execute query: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to execute query: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -245,10 +110,32 @@ export class PostgreSQLAdapter extends BaseAdapter {
     };
   }
 
+  protected getDialect(): SqlDialect {
+    return postgresDialect;
+  }
+
+  protected async execute(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<SqlExecution> {
+    const result = await this.getPool().query(sql, params);
+    return {
+      rows: result.rows as Record<string, unknown>[],
+      rowCount: result.rowCount ?? result.rows.length,
+      fields: result.fields?.map((field) => field.name),
+    };
+  }
+
+  protected qualify(name: string): string {
+    const { schema, table } = this.splitName(name);
+    return `${postgresDialect.quote(schema)}.${postgresDialect.quote(table)}`;
+  }
+
   private buildPoolConfig(): PoolConfig {
-    const ssl = typeof this.config.ssl === 'boolean'
-      ? this.config.ssl
-      : this.config.ssl ?? undefined;
+    const ssl =
+      typeof this.config.ssl === 'boolean'
+        ? this.config.ssl
+        : this.config.ssl ?? undefined;
 
     const base: PoolConfig = {
       max: this.config.maxConnections ?? 5,
@@ -270,7 +157,9 @@ export class PostgreSQLAdapter extends BaseAdapter {
   }
 
   private getPool(): Pool {
-    if (!this.pool) throw new ConnectionError('PostgreSQL connection is not established');
+    if (!this.pool) {
+      throw new ConnectionError('PostgreSQL connection is not established');
+    }
     return this.pool;
   }
 
@@ -278,15 +167,5 @@ export class PostgreSQLAdapter extends BaseAdapter {
     const parts = name.split('.');
     if (parts.length === 2) return { schema: parts[0], table: parts[1] };
     return { schema: this.config.schema ?? 'public', table: name };
-  }
-
-  private qualify(name: string): string {
-    const { schema, table } = this.splitName(name);
-    return `${postgresDialect.quote(schema)}.${postgresDialect.quote(table)}`;
-  }
-
-  private requireTable(info: TableInfo | null, name: string): TableInfo {
-    if (!info) throw new TableNotFoundError(name);
-    return info;
   }
 }

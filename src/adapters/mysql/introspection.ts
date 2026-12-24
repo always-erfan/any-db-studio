@@ -1,5 +1,6 @@
 import type { Pool } from 'mysql2/promise';
-import type { ColumnInfo, TableInfo } from '../types';
+import { assembleTables } from '../sql/introspection';
+import type { TableInfo } from '../types';
 
 type TableRow = {
   table_schema: string;
@@ -93,64 +94,32 @@ export async function introspectTables(
     unknown,
   ];
 
-  const columnsByTable = new Map<string, ColumnInfo[]>();
-  const primaryKeysByTable = new Map<string, string[]>();
-  const foreignKeysByColumn = new Map<
-    string,
-    { table: string; column: string }
-  >();
-
-  for (const row of foreignKeys) {
-    foreignKeysByColumn.set(
-      `${row.table_schema}.${row.table_name}.${row.column_name}`,
-      {
-        table: `${row.foreign_table_schema}.${row.foreign_table_name}`,
-        column: row.foreign_column_name,
-      }
-    );
-  }
-
-  for (const row of columns) {
-    const key = `${row.table_schema}.${row.table_name}`;
-    const list = columnsByTable.get(key) ?? [];
-
-    list.push({
+  return assembleTables({
+    tables: tables.map((row) => ({
+      schema: row.table_schema,
+      name: row.table_name,
+      rowEstimate: Number(row.row_estimate),
+    })),
+    columns: columns.map((row) => ({
+      schema: row.table_schema,
+      table: row.table_name,
       name: row.column_name,
       type: row.data_type,
       nullable: row.is_nullable === 'YES',
-      primaryKey: false,
       defaultValue: row.column_default,
-      foreignKey: foreignKeysByColumn.get(`${key}.${row.column_name}`),
-    });
-
-    columnsByTable.set(key, list);
-  }
-
-  for (const row of primaryKeys) {
-    const key = `${row.table_schema}.${row.table_name}`;
-    const list = primaryKeysByTable.get(key) ?? [];
-    list.push(row.column_name);
-    primaryKeysByTable.set(key, list);
-  }
-
-  return tables.map((row) => {
-    const key = `${row.table_schema}.${row.table_name}`;
-    const tableColumns = columnsByTable.get(key) ?? [];
-    const tablePrimaryKeys = primaryKeysByTable.get(key) ?? [];
-    const estimate = Number(row.row_estimate);
-
-    for (const column of tableColumns) {
-      column.primaryKey = tablePrimaryKeys.includes(column.name);
-    }
-
-    return {
-      name: row.table_name,
+    })),
+    primaryKeys: primaryKeys.map((row) => ({
       schema: row.table_schema,
-      columns: tableColumns,
-      primaryKeys: tablePrimaryKeys,
-      rowCount:
-        Number.isFinite(estimate) && estimate >= 0 ? estimate : undefined,
-      rowCountIsEstimate: true,
-    };
+      table: row.table_name,
+      column: row.column_name,
+    })),
+    foreignKeys: foreignKeys.map((row) => ({
+      schema: row.table_schema,
+      table: row.table_name,
+      column: row.column_name,
+      foreignSchema: row.foreign_table_schema,
+      foreignTable: row.foreign_table_name,
+      foreignColumn: row.foreign_column_name,
+    })),
   });
 }

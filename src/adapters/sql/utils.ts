@@ -6,6 +6,8 @@ export interface SqlDialect {
   placeholder(index: number): string;
   toText(column: string): string;
   insensitiveLike: string;
+  supportsReturning: boolean;
+  emptyInsertClause: string;
 }
 
 export const postgresDialect: SqlDialect = {
@@ -13,6 +15,8 @@ export const postgresDialect: SqlDialect = {
   placeholder: (index) => `$${index}`,
   toText: (column) => `${column}::text`,
   insensitiveLike: 'ILIKE',
+  supportsReturning: true,
+  emptyInsertClause: 'DEFAULT VALUES',
 };
 
 export const sqliteDialect: SqlDialect = {
@@ -20,6 +24,8 @@ export const sqliteDialect: SqlDialect = {
   placeholder: () => '?',
   toText: (column) => `CAST(${column} AS TEXT)`,
   insensitiveLike: 'LIKE',
+  supportsReturning: false,
+  emptyInsertClause: 'DEFAULT VALUES',
 };
 
 export const mysqlDialect: SqlDialect = {
@@ -27,6 +33,8 @@ export const mysqlDialect: SqlDialect = {
   placeholder: () => '?',
   toText: (column) => `CAST(${column} AS CHAR)`,
   insensitiveLike: 'LIKE',
+  supportsReturning: false,
+  emptyInsertClause: '() VALUES ()',
 };
 
 const COMPARISON_OPERATORS: Partial<Record<FilterOperator, string>> = {

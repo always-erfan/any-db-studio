@@ -1,3 +1,4 @@
+import { adapterMeta } from './adapters';
 import type {
   AdapterType,
   ColumnInfo,
@@ -43,20 +44,14 @@ export function tableLabel(table: TableInfo): string {
 }
 
 export function adapterLabel(adapter: AdapterType | undefined): string {
-  switch (adapter) {
-    case 'postgresql':
-      return 'PostgreSQL';
-    case 'mysql':
-      return 'MySQL';
-    case 'sqlite':
-      return 'SQLite';
-    case 'mongodb':
-      return 'MongoDB';
-    case 'custom':
-      return 'Custom';
-    default:
-      return 'Unknown';
+  return adapterMeta(adapter).label;
+}
+
+export function createId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
   }
+  return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 export function getRecordId(

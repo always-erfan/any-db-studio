@@ -4,31 +4,20 @@ import type {
   PoolOptions,
   ResultSetHeader,
 } from 'mysql2/promise';
-import { BaseAdapter } from '../base';
 import { loadDriver } from '../load-driver';
-import {
-  ConnectionError,
-  NotFoundError,
-  QueryError,
-  TableNotFoundError,
-} from '../errors';
-import {
-  buildFilters,
-  buildKeyFilters,
-  buildOrderBy,
-  mysqlDialect,
-} from '../sql/utils';
+import { ConnectionError, QueryError } from '../errors';
+import { BaseSqlAdapter } from '../sql/adapter';
+import type { SqlExecution } from '../sql/executor';
+import { mysqlDialect, type SqlDialect } from '../sql/utils';
 import { introspectTables } from './introspection';
 import type {
   AdapterCapabilities,
-  QueryOptions,
-  QueryResult,
   RawQueryResult,
   TableInfo,
 } from '../types';
 import type { MySQLConnectionConfig } from '../../types';
 
-export class MySQLAdapter extends BaseAdapter {
+export class MySQLAdapter extends BaseSqlAdapter {
   private pool: Pool | null = null;
   private tables: TableInfo[] | null = null;
 
@@ -94,210 +83,6 @@ export class MySQLAdapter extends BaseAdapter {
     );
   }
 
-  async getRecords(
-    table: string,
-    options: QueryOptions = {}
-  ): Promise<QueryResult> {
-    const pool = this.getPool();
-    const defaults = this.getDefaultQueryOptions();
-    const limit = options.limit ?? defaults.limit;
-    const offset = options.offset ?? defaults.offset;
-    const target = this.qualify(table);
-
-    const where = buildFilters(mysqlDialect, options);
-    const orderBy = buildOrderBy(mysqlDialect, options.sort);
-    const placeholder = mysqlDialect.placeholder(0);
-
-    try {
-      const [rows] = await pool.query(
-        `SELECT * FROM ${target}${where.sql}${orderBy} LIMIT ${placeholder} OFFSET ${placeholder}`,
-        [...where.params, limit, offset]
-      );
-
-      const [countRows] = await pool.query(
-        `SELECT COUNT(*) AS count FROM ${target}${where.sql}`,
-        where.params
-      );
-
-      const count = (countRows as { count: number | string }[])[0]?.count ?? 0;
-
-      return {
-        data: rows as Record<string, unknown>[],
-        total: Number(count),
-        limit,
-        offset,
-      };
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read records from "${table}": ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-        error
-      );
-    }
-  }
-
-  async getRecordById(
-    table: string,
-    id: unknown
-  ): Promise<Record<string, unknown> | null> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(mysqlDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const [rows] = await this.getPool().query(
-        `SELECT * FROM ${this.qualify(table)}${where.sql} LIMIT 1`,
-        where.params
-      );
-
-      return (rows as Record<string, unknown>[])[0] ?? null;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read record from "${table}": ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-        error
-      );
-    }
-  }
-
-  async insertRecord(
-    table: string,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const pool = this.getPool();
-    const columns = Object.keys(data);
-    const target = this.qualify(table);
-    const placeholder = mysqlDialect.placeholder(0);
-
-    const statement =
-      columns.length === 0
-        ? `INSERT INTO ${target} () VALUES ()`
-        : `INSERT INTO ${target} (${columns
-            .map((column) => mysqlDialect.quote(column))
-            .join(', ')}) VALUES (${columns
-            .map(() => placeholder)
-            .join(', ')})`;
-
-    try {
-      const [result] = await pool.query(statement, Object.values(data));
-      const header = result as ResultSetHeader;
-      this.tables = null;
-
-      let id: unknown;
-      if (info.primaryKeys.length > 1) {
-        const compositeKey = Object.fromEntries(
-          info.primaryKeys.map((key) => [key, data[key]])
-        );
-        if (Object.values(compositeKey).every((value) => value !== undefined)) {
-          id = compositeKey;
-        }
-      } else if (info.primaryKeys.length === 1) {
-        id = data[info.primaryKeys[0]] ?? header.insertId;
-      }
-
-      if (id !== undefined && id !== 0) {
-        const inserted = await this.getRecordById(table, id);
-        if (inserted) return inserted;
-      }
-
-      return data;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to insert record into "${table}": ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-        error
-      );
-    }
-  }
-
-  async updateRecord(
-    table: string,
-    id: unknown,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const columns = Object.keys(data);
-
-    if (columns.length === 0) {
-      const existing = await this.getRecordById(table, id);
-      if (!existing) throw new NotFoundError(table, id);
-      return existing;
-    }
-
-    const placeholder = mysqlDialect.placeholder(0);
-    const assignments = columns.map(
-      (column) => `${mysqlDialect.quote(column)} = ${placeholder}`
-    );
-    const where = buildFilters(mysqlDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const [result] = await this.getPool().query(
-        `UPDATE ${this.qualify(table)} SET ${assignments.join(
-          ', '
-        )}${where.sql}`,
-        [...Object.values(data), ...where.params]
-      );
-
-      const header = result as ResultSetHeader;
-      this.tables = null;
-
-      if (header.affectedRows === 0) {
-        throw new NotFoundError(table, id);
-      }
-
-      const updatedRecord = await this.getRecordById(table, id);
-      if (!updatedRecord) {
-        throw new NotFoundError(table, id);
-      }
-
-      return updatedRecord;
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to update record in "${table}": ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-        error
-      );
-    }
-  }
-
-  async deleteRecord(table: string, id: unknown): Promise<void> {
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(mysqlDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const [result] = await this.getPool().query(
-        `DELETE FROM ${this.qualify(table)}${where.sql}`,
-        where.params
-      );
-
-      const header = result as ResultSetHeader;
-      this.tables = null;
-
-      if (header.affectedRows === 0) {
-        throw new NotFoundError(table, id);
-      }
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to delete record from "${table}": ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-        error
-      );
-    }
-  }
-
   async executeRaw(query: string): Promise<RawQueryResult> {
     try {
       const [result, fields] = await this.getPool().query(query);
@@ -339,6 +124,44 @@ export class MySQLAdapter extends BaseAdapter {
     };
   }
 
+  protected getDialect(): SqlDialect {
+    return mysqlDialect;
+  }
+
+  protected async execute(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<SqlExecution> {
+    const [result, fields] = await this.getPool().query(sql, params);
+
+    if (Array.isArray(result)) {
+      const rows = result as Record<string, unknown>[];
+      return {
+        rows,
+        rowCount: rows.length,
+        fields: Array.isArray(fields)
+          ? (fields as FieldPacket[]).map((field) => field.name)
+          : undefined,
+      };
+    }
+
+    const header = result as ResultSetHeader;
+    return {
+      rows: [],
+      rowCount: header.affectedRows ?? 0,
+      lastInsertId: header.insertId,
+    };
+  }
+
+  protected onDataChanged(): void {
+    this.tables = null;
+  }
+
+  protected qualify(name: string): string {
+    const { schema, table } = this.splitName(name);
+    return `${mysqlDialect.quote(schema)}.${mysqlDialect.quote(table)}`;
+  }
+
   private buildPoolConfig(): PoolOptions {
     return {
       host: this.config.host,
@@ -350,8 +173,7 @@ export class MySQLAdapter extends BaseAdapter {
       waitForConnections: true,
       connectTimeout: 10_000,
       ssl: this.config.ssl ? {} : undefined,
-      allowPublicKeyRetrieval:
-        this.config.allowPublicKeyRetrieval ?? true,
+      allowPublicKeyRetrieval: this.config.allowPublicKeyRetrieval ?? true,
     };
   }
 
@@ -366,15 +188,5 @@ export class MySQLAdapter extends BaseAdapter {
     const parts = name.split('.');
     if (parts.length === 2) return { schema: parts[0], table: parts[1] };
     return { schema: this.config.database, table: name };
-  }
-
-  private qualify(name: string): string {
-    const { schema, table } = this.splitName(name);
-    return `${mysqlDialect.quote(schema)}.${mysqlDialect.quote(table)}`;
-  }
-
-  private requireTable(info: TableInfo | null, name: string): TableInfo {
-    if (!info) throw new TableNotFoundError(name);
-    return info;
   }
 }

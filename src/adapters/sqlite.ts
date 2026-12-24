@@ -1,26 +1,14 @@
 import type Database from 'better-sqlite3';
 import { loadDriver } from './load-driver';
-
-import { BaseAdapter } from './base';
-import {
-  ConnectionError,
-  NotFoundError,
-  QueryError,
-  TableNotFoundError,
-} from './errors';
-import {
-  buildFilters,
-  buildKeyFilters,
-  buildOrderBy,
-  sqliteDialect,
-} from './sql/utils';
+import { ConnectionError, QueryError } from './errors';
+import { BaseSqlAdapter } from './sql/adapter';
+import type { SqlExecution } from './sql/executor';
+import { sqliteDialect, type SqlDialect } from './sql/utils';
 import type {
   AdapterCapabilities,
-  QueryOptions,
-  QueryResult,
-  TableInfo,
   ColumnInfo,
   RawQueryResult,
+  TableInfo,
 } from './types';
 import type { SQLiteConnectionConfig } from '../types/index';
 
@@ -39,7 +27,7 @@ interface SQLiteForeignKeyRow {
   to: string;
 }
 
-export class SQLiteAdapter extends BaseAdapter {
+export class SQLiteAdapter extends BaseSqlAdapter {
   private db: Database.Database | null = null;
   private config: SQLiteConnectionConfig;
 
@@ -61,7 +49,9 @@ export class SQLiteAdapter extends BaseAdapter {
     } catch (error) {
       this.db = null;
       throw new ConnectionError(
-        `Failed to connect to SQLite database: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to connect to SQLite database: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -97,7 +87,9 @@ export class SQLiteAdapter extends BaseAdapter {
       return tableInfos;
     } catch (error) {
       throw new QueryError(
-        `Failed to list tables: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to list tables: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -126,7 +118,10 @@ export class SQLiteAdapter extends BaseAdapter {
         .prepare(`PRAGMA foreign_key_list(${quotedName})`)
         .all() as SQLiteForeignKeyRow[];
 
-      const foreignKeysByColumn = new Map<string, { table: string; column: string }>();
+      const foreignKeysByColumn = new Map<
+        string,
+        { table: string; column: string }
+      >();
       for (const foreignKey of foreignKeys) {
         foreignKeysByColumn.set(foreignKey.from, {
           table: foreignKey.table,
@@ -159,190 +154,9 @@ export class SQLiteAdapter extends BaseAdapter {
       };
     } catch (error) {
       throw new QueryError(
-        `Failed to get table info: ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async getRecords(table: string, options: QueryOptions = {}): Promise<QueryResult> {
-    const db = this.getDb();
-    const target = sqliteDialect.quote(table);
-    const defaults = this.getDefaultQueryOptions();
-    const limit = options.limit ?? defaults.limit;
-    const offset = options.offset ?? defaults.offset;
-
-    const where = buildFilters(sqliteDialect, options);
-    const orderBy = buildOrderBy(sqliteDialect, options.sort);
-    const limitPlaceholder = sqliteDialect.placeholder(0);
-
-    try {
-      const data = db
-        .prepare(
-          `SELECT * FROM ${target}${where.sql}${orderBy} LIMIT ${limitPlaceholder} OFFSET ${limitPlaceholder}`
-        )
-        .all(...where.params, limit, offset) as Record<string, unknown>[];
-
-      const countResult = db
-        .prepare(`SELECT COUNT(*) AS count FROM ${target}${where.sql}`)
-        .get(...where.params) as { count: number };
-
-      return {
-        data,
-        total: countResult.count,
-        limit,
-        offset,
-      };
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read records from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async getRecordById(
-    table: string,
-    id: unknown
-  ): Promise<Record<string, unknown> | null> {
-    const db = this.getDb();
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(sqliteDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const record = db
-        .prepare(
-          `SELECT * FROM ${sqliteDialect.quote(table)}${where.sql} LIMIT 1`
-        )
-        .get(...where.params) as Record<string, unknown> | undefined;
-
-      return record ?? null;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to read record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async insertRecord(
-    table: string,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const db = this.getDb();
-    const info = this.requireTable(await this.getTable(table), table);
-    const target = sqliteDialect.quote(table);
-    const columns = Object.keys(data);
-
-    const statement =
-      columns.length === 0
-        ? `INSERT INTO ${target} DEFAULT VALUES`
-        : `INSERT INTO ${target} (${columns
-            .map((column) => sqliteDialect.quote(column))
-            .join(', ')}) VALUES (${columns
-            .map(() => sqliteDialect.placeholder(0))
-            .join(', ')})`;
-
-    try {
-      const result = db.prepare(statement).run(...Object.values(data));
-
-      let id: unknown;
-      if (info.primaryKeys.length > 1) {
-        const compositeKey = Object.fromEntries(
-          info.primaryKeys.map((key) => [key, data[key]])
-        );
-        if (Object.values(compositeKey).every((value) => value !== undefined)) {
-          id = compositeKey;
-        }
-      } else if (info.primaryKeys.length === 1) {
-        id = data[info.primaryKeys[0]] ?? result.lastInsertRowid;
-      }
-
-      if (id !== undefined) {
-        const inserted = await this.getRecordById(table, id);
-        if (inserted) return inserted;
-      }
-
-      return data;
-    } catch (error) {
-      throw new QueryError(
-        `Failed to insert record into "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async updateRecord(
-    table: string,
-    id: unknown,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>> {
-    const db = this.getDb();
-    const info = this.requireTable(await this.getTable(table), table);
-    const columns = Object.keys(data);
-
-    if (columns.length === 0) {
-      const existing = await this.getRecordById(table, id);
-      if (!existing) throw new NotFoundError(table, id);
-      return existing;
-    }
-
-    const assignments = columns.map(
-      (column) => `${sqliteDialect.quote(column)} = ${sqliteDialect.placeholder(0)}`
-    );
-    const where = buildFilters(sqliteDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const result = db
-        .prepare(
-          `UPDATE ${sqliteDialect.quote(table)} SET ${assignments.join(
-            ', '
-          )}${where.sql}`
-        )
-        .run(...Object.values(data), ...where.params);
-
-      if (result.changes === 0) {
-        throw new NotFoundError(table, id);
-      }
-
-      const updatedRecord = await this.getRecordById(table, id);
-      if (!updatedRecord) {
-        throw new NotFoundError(table, id);
-      }
-
-      return updatedRecord;
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to update record in "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
-        error
-      );
-    }
-  }
-
-  async deleteRecord(table: string, id: unknown): Promise<void> {
-    const db = this.getDb();
-    const info = this.requireTable(await this.getTable(table), table);
-    const where = buildFilters(sqliteDialect, {
-      filter: buildKeyFilters(info, id),
-    });
-
-    try {
-      const result = db
-        .prepare(`DELETE FROM ${sqliteDialect.quote(table)}${where.sql}`)
-        .run(...where.params);
-
-      if (result.changes === 0) {
-        throw new NotFoundError(table, id);
-      }
-    } catch (error) {
-      if (error instanceof NotFoundError) throw error;
-      throw new QueryError(
-        `Failed to delete record from "${table}": ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to get table info: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -375,7 +189,9 @@ export class SQLiteAdapter extends BaseAdapter {
       };
     } catch (error) {
       throw new QueryError(
-        `Failed to execute query: ${error instanceof Error ? error.message : 'Unknown error'}`,
+        `Failed to execute query: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
         error
       );
     }
@@ -391,15 +207,42 @@ export class SQLiteAdapter extends BaseAdapter {
     };
   }
 
+  protected getDialect(): SqlDialect {
+    return sqliteDialect;
+  }
+
+  protected async execute(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<SqlExecution> {
+    const db = this.getDb();
+    const statement = db.prepare(sql);
+
+    if (statement.reader) {
+      const rows = statement.all(...params) as Record<string, unknown>[];
+      const fields =
+        rows.length > 0
+          ? Object.keys(rows[0])
+          : statement.columns().map((column) => column.name);
+      return { rows, rowCount: rows.length, fields };
+    }
+
+    const result = statement.run(...params);
+    return {
+      rows: [],
+      rowCount: result.changes,
+      lastInsertId: result.lastInsertRowid,
+    };
+  }
+
+  protected qualify(name: string): string {
+    return sqliteDialect.quote(name);
+  }
+
   private getDb(): Database.Database {
     if (!this.db) {
       throw new ConnectionError('SQLite connection is not established');
     }
     return this.db;
-  }
-
-  private requireTable(info: TableInfo | null, name: string): TableInfo {
-    if (!info) throw new TableNotFoundError(name);
-    return info;
   }
 }
