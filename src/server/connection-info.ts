@@ -1,9 +1,12 @@
 import { basename } from 'node:path';
 import type {
   DBStudioConfig,
+  DuckDBConnectionConfig,
+  LibSQLConnectionConfig,
   MongoDBConnectionConfig,
   MySQLConnectionConfig,
   PostgresConnectionConfig,
+  SQLServerConnectionConfig,
   SQLiteConnectionConfig,
 } from '../types';
 
@@ -61,6 +64,49 @@ export function describeConnection(
       } catch {
         return { database: mongo.database };
       }
+    }
+    case 'sqlserver': {
+      const sqlserver = connection as SQLServerConnectionConfig;
+      return {
+        host: sqlserver.host,
+        port: sqlserver.port ?? 1433,
+        database: sqlserver.database,
+        schema: sqlserver.schema ?? 'dbo',
+      };
+    }
+    case 'libsql': {
+      const libsql = connection as LibSQLConnectionConfig;
+      const url = libsql.url;
+
+      if (url === ':memory:' || url === 'file::memory:') {
+        return { database: ':memory:' };
+      }
+
+      if (url.startsWith('file:')) {
+        const filePath = url.slice('file:'.length);
+        if (filePath === ':memory:') return { database: ':memory:' };
+        return { database: filePath, file: basename(filePath) };
+      }
+
+      try {
+        const parsed = new URL(url);
+        const database = parsed.pathname.replace(/^\//, '');
+        return {
+          host: parsed.hostname,
+          ...(parsed.port ? { port: parsed.port } : {}),
+          ...(database ? { database } : {}),
+        };
+      } catch {
+        return { database: url };
+      }
+    }
+    case 'duckdb': {
+      const duckdb = connection as DuckDBConnectionConfig;
+      const path = duckdb.path ?? ':memory:';
+      const schema = duckdb.schema ?? 'main';
+      return path === ':memory:'
+        ? { schema, database: ':memory:' }
+        : { schema, database: path, file: basename(path) };
     }
     default:
       return undefined;

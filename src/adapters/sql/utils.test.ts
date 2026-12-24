@@ -3,9 +3,11 @@ import {
   buildFilters,
   buildKeyFilters,
   buildOrderBy,
+  duckdbDialect,
   mysqlDialect,
   postgresDialect,
   sqliteDialect,
+  sqlserverDialect,
 } from './utils';
 import type { TableInfo } from '../types';
 
@@ -75,6 +77,31 @@ describe('buildFilters', () => {
 
   it('returns an empty clause without filters', () => {
     expect(buildFilters(postgresDialect)).toEqual({ sql: '', params: [] });
+  });
+
+  it('uses named placeholders and bracketed identifiers for SQL Server', () => {
+    const result = buildFilters(sqlserverDialect, {
+      filter: [
+        { field: 'name', operator: 'ilike', value: '%ada%' },
+        { field: 'id', operator: 'in', value: [1, 2] },
+      ],
+      search: 'x',
+      searchFields: ['name'],
+    });
+
+    expect(result.sql).toBe(
+      ' WHERE [name] LIKE @p1 AND [id] IN (@p2, @p3) AND (CAST([name] AS NVARCHAR(MAX)) LIKE @p4)'
+    );
+    expect(result.params).toEqual(['%ada%', 1, 2, '%x%']);
+  });
+
+  it('uses ILIKE and q-mark placeholders for DuckDB', () => {
+    const result = buildFilters(duckdbDialect, {
+      filter: [{ field: 'name', operator: 'ilike', value: '%ada%' }],
+    });
+
+    expect(result.sql).toBe(' WHERE "name" ILIKE ?');
+    expect(result.params).toEqual(['%ada%']);
   });
 });
 

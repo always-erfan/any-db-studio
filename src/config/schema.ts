@@ -21,6 +21,29 @@ const mongodbConnectionSchema = z.object({
   database: z.string().min(1),
 });
 
+const sqlserverConnectionSchema = z.object({
+  host: z.string().min(1),
+  port: z.number().int().positive().optional().default(1433),
+  database: z.string().min(1),
+  user: z.string().min(1),
+  password: z.string(),
+  schema: z.string().min(1).optional().default('dbo'),
+  encrypt: z.boolean().optional().default(true),
+  trustServerCertificate: z.boolean().optional().default(false),
+  instanceName: z.string().min(1).optional(),
+  maxConnections: z.number().int().positive().optional().default(5),
+});
+
+const libsqlConnectionSchema = z.object({
+  url: z.string().min(1),
+  authToken: z.string().optional(),
+});
+
+const duckdbConnectionSchema = z.object({
+  path: z.string().min(1).optional().default(':memory:'),
+  schema: z.string().min(1).optional().default('main'),
+});
+
 const customConnectionSchema = z.record(z.string(), z.unknown());
 
 const studioSchema = z.object({
@@ -84,6 +107,21 @@ export const configSchema = z.discriminatedUnion('adapter', [
   z.object({
     adapter: z.literal('mongodb'),
     connection: mongodbConnectionSchema,
+    ...baseConfigShape,
+  }),
+  z.object({
+    adapter: z.literal('sqlserver'),
+    connection: sqlserverConnectionSchema,
+    ...baseConfigShape,
+  }),
+  z.object({
+    adapter: z.literal('libsql'),
+    connection: libsqlConnectionSchema,
+    ...baseConfigShape,
+  }),
+  z.object({
+    adapter: z.literal('duckdb'),
+    connection: duckdbConnectionSchema,
     ...baseConfigShape,
   }),
   z.object({

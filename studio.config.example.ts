@@ -7,6 +7,9 @@ import { defineConfig } from 'any-db-studio';
  *   - sqlite
  *   - postgresql
  *   - mysql
+ *   - sqlserver
+ *   - libsql
+ *   - duckdb
  *   - mongodb
  */
 export default defineConfig({
@@ -49,6 +52,49 @@ export default defineConfig({
     database: 'mydb',
     user: 'root',
     password: 'password',
+  },
+  studio: { port: 3000, host: 'localhost' },
+});
+*/
+
+/*
+SQL Server example:
+
+export default defineConfig({
+  adapter: 'sqlserver',
+  connection: {
+    host: 'localhost',
+    port: 1433,
+    database: 'mydb',
+    user: 'sa',
+    password: 'YourStrong@Passw0rd',
+    schema: 'dbo',
+    encrypt: true,
+    trustServerCertificate: false,
+  },
+  studio: { port: 3000, host: 'localhost' },
+});
+*/
+
+/*
+libSQL example:
+
+export default defineConfig({
+  adapter: 'libsql',
+  connection: {
+    url: 'file:./data/app.db',
+  },
+  studio: { port: 3000, host: 'localhost' },
+});
+*/
+
+/*
+DuckDB example:
+
+export default defineConfig({
+  adapter: 'duckdb',
+  connection: {
+    path: './data/analytics.duckdb',
   },
   studio: { port: 3000, host: 'localhost' },
 });

@@ -57,6 +57,49 @@ describe('configSchema', () => {
     expect(config.connection).toMatchObject({ port: 3306 });
   });
 
+  it('applies SQL Server defaults', () => {
+    const config = defineConfig({
+      adapter: 'sqlserver',
+      connection: {
+        host: 'localhost',
+        database: 'app',
+        user: 'sa',
+        password: 'secret',
+      },
+    });
+
+    expect(config.connection).toMatchObject({
+      host: 'localhost',
+      database: 'app',
+      user: 'sa',
+      port: 1433,
+      schema: 'dbo',
+      encrypt: true,
+      trustServerCertificate: false,
+      maxConnections: 5,
+    });
+  });
+
+  it('accepts libSQL and DuckDB configs with defaults', () => {
+    const libsql = configSchema.parse({
+      adapter: 'libsql',
+      connection: { url: 'file:./data.db', authToken: 'token' },
+    });
+    expect(libsql.connection).toEqual({
+      url: 'file:./data.db',
+      authToken: 'token',
+    });
+
+    const duckdb = configSchema.parse({
+      adapter: 'duckdb',
+      connection: {},
+    });
+    expect(duckdb.connection).toEqual({
+      path: ':memory:',
+      schema: 'main',
+    });
+  });
+
   it('rejects incomplete postgres configs', () => {
     expect(() =>
       configSchema.parse({

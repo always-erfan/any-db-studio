@@ -14,5 +14,13 @@ export default defineConfig({
   clean: true,
   dts: true,
   sourcemap: true,
-  external: ['better-sqlite3', 'pg', 'mysql2', 'mongodb'],
+  external: [
+    'better-sqlite3',
+    'pg',
+    'mysql2',
+    'mongodb',
+    'mssql',
+    '@libsql/client',
+    '@duckdb/node-api',
+  ],
 });
