@@ -19,6 +19,7 @@
   "files": [
     "dist",
     "README.md",
+    "CONTRIBUTING.md",
     "LICENSE",
     "studio.config.example.ts"
   ],
