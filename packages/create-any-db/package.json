@@ -1,0 +1,50 @@
+{
+  "name": "create-any-db",
+  "version": "1.0.0",
+  "description": "Create an any-db-studio config and install the right database driver.",
+  "type": "module",
+  "bin": {
+    "create-any-db": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "keywords": [
+    "any-db-studio",
+    "database",
+    "studio",
+    "cli",
+    "scaffold",
+    "create"
+  ],
+  "author": "always-erfan",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/always-erfan/any-db-studio.git",
+    "directory": "packages/create-any-db"
+  },
+  "bugs": {
+    "url": "https://github.com/always-erfan/any-db-studio/issues"
+  },
+  "homepage": "https://github.com/always-erfan/any-db-studio#readme",
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "dependencies": {
+    "@clack/prompts": "^1.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2"
+  }
+}

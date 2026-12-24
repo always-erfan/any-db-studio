@@ -3,10 +3,16 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'ui/**', 'coverage/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'ui/**',
+      'coverage/**',
+      'packages/*/dist/**',
+    ],
   },
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.ts', 'packages/*/src/**/*.ts'],
     languageOptions: {
       parser: tsParser,
       ecmaVersion: 2022,

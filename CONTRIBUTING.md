@@ -149,6 +149,12 @@ npm run build            # build server bundles and copy the UI into dist/ui
 
 Create a `studio.config.ts` in the repository root before running `npm run dev`.
 
+To run the `create-any-db` setup wizard from source:
+
+```bash
+npm run dev --workspace create-any-db
+```
+
 For frontend development with hot reload:
 
 ```bash
@@ -183,6 +189,8 @@ src/
   server/            Hono JSON API and UI serving
   types/             Public configuration types
   index.ts           Package entry point
+packages/
+  create-any-db/     Interactive setup CLI (npx create-any-db@latest)
 ui/
   src/               React + Tailwind web interface
 scripts/

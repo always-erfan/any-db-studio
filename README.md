@@ -40,7 +40,23 @@ Drivers are optional peer dependencies and are loaded dynamically, so you only n
 
 ## Quick start
 
-Create `studio.config.ts` (or `studio.config.mjs`) in your project root:
+Create a config and install the matching database driver with the setup wizard:
+
+```bash
+npx create-any-db@latest
+```
+
+The wizard asks for a project directory (press Enter to use the current directory) and a database adapter. It creates `studio.config.ts` and installs `any-db-studio` plus the selected driver (for example `mssql` for SQL Server).
+
+For non-interactive usage:
+
+```bash
+npx create-any-db@latest ./my-app --adapter sqlserver
+```
+
+Available options: `--adapter <type>`, `--package-manager <npm|pnpm|yarn|bun>`, `--no-install`, and `--force`.
+
+Or set up manually by creating `studio.config.ts` (or `studio.config.mjs`) in your project root:
 
 ```ts
 import { defineConfig } from 'any-db-studio';
