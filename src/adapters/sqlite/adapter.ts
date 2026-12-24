@@ -1,39 +1,31 @@
 import type Database from 'better-sqlite3';
-import { loadDriver } from './load-driver';
-import { ConnectionError, QueryError } from './errors';
-import { BaseSqlAdapter } from './sql/adapter';
-import type { SqlExecution } from './sql/executor';
-import { sqliteDialect, type SqlDialect } from './sql/utils';
+import { loadDriver } from '../load-driver';
+import { ConnectionError, QueryError } from '../errors';
+import { BaseSqlAdapter } from '../sql/adapter';
+import type { SqlExecution } from '../sql/executor';
+import { sqliteDialect, type SqlDialect } from '../sql/utils';
 import type {
   AdapterCapabilities,
-  ColumnInfo,
   RawQueryResult,
   TableInfo,
-} from './types';
-import type { SQLiteConnectionConfig } from '../types/index';
+} from '../types';
+import type { SQLiteConnectionConfig } from '../../types';
+import {
+  getSqliteTable,
+  listSqliteTables,
+  type SqliteQuery,
+} from './introspection';
 
-interface SQLiteColumnRow {
-  cid: number;
-  name: string;
-  type: string;
-  notnull: number;
-  dflt_value: string | null;
-  pk: number;
-}
-
-interface SQLiteForeignKeyRow {
-  table: string;
-  from: string;
-  to: string;
+function createSqliteQuery(db: Database.Database): SqliteQuery {
+  return async <T>(sql: string, params: unknown[] = []) =>
+    db.prepare(sql).all(...params) as T[];
 }
 
 export class SQLiteAdapter extends BaseSqlAdapter {
   private db: Database.Database | null = null;
-  private config: SQLiteConnectionConfig;
 
-  constructor(connection: SQLiteConnectionConfig) {
+  constructor(private readonly config: SQLiteConnectionConfig) {
     super();
-    this.config = connection;
   }
 
   async connect(): Promise<void> {
@@ -69,22 +61,7 @@ export class SQLiteAdapter extends BaseSqlAdapter {
     const db = this.getDb();
 
     try {
-      const tables = db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
-        )
-        .all() as { name: string }[];
-
-      const tableInfos: TableInfo[] = [];
-
-      for (const table of tables) {
-        const tableInfo = await this.getTable(table.name);
-        if (tableInfo) {
-          tableInfos.push(tableInfo);
-        }
-      }
-
-      return tableInfos;
+      return await listSqliteTables(createSqliteQuery(db));
     } catch (error) {
       throw new QueryError(
         `Failed to list tables: ${
@@ -99,59 +76,7 @@ export class SQLiteAdapter extends BaseSqlAdapter {
     const db = this.getDb();
 
     try {
-      const exists = db
-        .prepare(
-          "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') AND name = ?"
-        )
-        .get(name) as { name: string } | undefined;
-
-      if (!exists) {
-        return null;
-      }
-
-      const quotedName = sqliteDialect.quote(name);
-      const columns = db
-        .prepare(`PRAGMA table_info(${quotedName})`)
-        .all() as SQLiteColumnRow[];
-
-      const foreignKeys = db
-        .prepare(`PRAGMA foreign_key_list(${quotedName})`)
-        .all() as SQLiteForeignKeyRow[];
-
-      const foreignKeysByColumn = new Map<
-        string,
-        { table: string; column: string }
-      >();
-      for (const foreignKey of foreignKeys) {
-        foreignKeysByColumn.set(foreignKey.from, {
-          table: foreignKey.table,
-          column: foreignKey.to,
-        });
-      }
-
-      const columnInfos: ColumnInfo[] = columns.map((col) => ({
-        name: col.name,
-        type: col.type || 'TEXT',
-        nullable: col.notnull === 0,
-        primaryKey: col.pk > 0,
-        defaultValue: col.dflt_value,
-        foreignKey: foreignKeysByColumn.get(col.name),
-      }));
-
-      const primaryKeys = columns
-        .filter((col) => col.pk > 0)
-        .map((col) => col.name);
-
-      const countResult = db
-        .prepare(`SELECT COUNT(*) AS count FROM ${quotedName}`)
-        .get() as { count: number };
-
-      return {
-        name,
-        columns: columnInfos,
-        rowCount: countResult.count,
-        primaryKeys,
-      };
+      return await getSqliteTable(createSqliteQuery(db), name);
     } catch (error) {
       throw new QueryError(
         `Failed to get table info: ${

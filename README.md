@@ -1,6 +1,6 @@
 # any-db-studio
 
-A local web-based database studio for SQL and NoSQL databases. Point it at a database with one config file and get a fast developer UI to browse tables, inspect schemas, edit records, filter and search data, and run raw queries — with support for PostgreSQL, MySQL, SQLite, and MongoDB.
+A local web-based database studio for SQL and NoSQL databases. Point it at a database with one config file and get a fast developer UI to browse tables, inspect schemas, edit records, filter and search data, and run raw queries — with support for PostgreSQL, MySQL, SQLite, SQL Server, libSQL, DuckDB, and MongoDB.
 
 Everything runs on your machine: no cloud account, no telemetry, and your database credentials stay in your project.
 
@@ -12,7 +12,7 @@ Everything runs on your machine: no cloud account, no telemetry, and your databa
 - **Powerful data view** — instant search, typed filters, multi-column sorting, and pagination.
 - **Query console** — run SQL statements (or MongoDB JSON commands), view results as a table or JSON, and reuse query history.
 - **One config file** — connect to any supported database with a single `studio.config.ts` (or `.js` / `.mjs` / `.cjs` / `.mts`).
-- **Adapters** — PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, plus a pluggable adapter registry for custom drivers.
+- **Adapters** — PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, libSQL/Turso, DuckDB, MongoDB, plus a pluggable adapter registry for custom drivers.
 - **Optional drivers** — install only the database driver you actually use.
 - **JSON API** — everything the UI does is available under `/api/*`.
 - **TypeScript-first** — typed config helper, public types, and programmatic API.
@@ -46,6 +46,15 @@ npm install pg
 
 # MySQL / MariaDB
 npm install mysql2
+
+# SQL Server
+npm install mssql
+
+# libSQL / Turso
+npm install @libsql/client
+
+# DuckDB
+npm install @duckdb/node-api
 
 # MongoDB
 npm install mongodb
@@ -110,7 +119,7 @@ TypeScript config files work in both development and installed-package usage.
 import { defineConfig } from 'any-db-studio';
 
 export default defineConfig({
-  adapter: 'postgresql', // postgresql | mysql | sqlite | mongodb | custom
+  adapter: 'postgresql', // postgresql | mysql | sqlite | sqlserver | libsql | duckdb | mongodb | custom
   connection: {
     /* adapter-specific options */
   },
@@ -183,6 +192,54 @@ export default defineConfig({
     // MySQL 8's default authentication needs this over plain TCP.
     // Set to false when connecting over TLS.
     allowPublicKeyRetrieval: true,
+  },
+});
+```
+
+### SQL Server
+
+```ts
+export default defineConfig({
+  adapter: 'sqlserver',
+  connection: {
+    host: 'localhost',
+    port: 1433,
+    database: 'mydb',
+    user: 'sa',
+    password: 'YourStrong@Passw0rd',
+    schema: 'dbo',
+    encrypt: true,
+    // Set to true for local servers using a self-signed certificate.
+    trustServerCertificate: false,
+    maxConnections: 5,
+  },
+});
+```
+
+Queries use T-SQL (`SELECT TOP 50 ...`, `OFFSET ... FETCH`) and generated statements use `OUTPUT INSERTED.*` to return changed rows.
+
+### libSQL / Turso
+
+```ts
+export default defineConfig({
+  adapter: 'libsql',
+  connection: {
+    url: 'file:./data/app.db', // or 'libsql://<database>.turso.io'
+    // authToken: '...', // required for remote Turso databases
+  },
+});
+```
+
+Plain file paths are treated as local `file:` URLs, and `:memory:` is supported. libSQL databases share the SQLite introspection and CRUD behavior.
+
+### DuckDB
+
+```ts
+export default defineConfig({
+  adapter: 'duckdb',
+  connection: {
+    path: './data/analytics.duckdb', // default: ':memory:'
+    schema: 'main',
   },
 });
 ```
@@ -361,10 +418,14 @@ npm --prefix ui run dev           # terminal 2: Vite dev server on :5173
 ```
 src/
   adapters/          Adapter interface, registry, SQL utilities and drivers
+    sql/             Shared SQL CRUD base, dialects, introspection and value helpers
     postgres/
     mysql/
+    sqlite/
+    sqlserver/
+    libsql/
+    duckdb/
     mongodb/
-    sqlite.ts
   cli/               db-studio command
   config/            Config schema and loader
   server/            Hono JSON API and UI serving

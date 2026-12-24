@@ -13,6 +13,9 @@ export {
   PostgreSQLAdapter,
   MySQLAdapter,
   MongoDBAdapter,
+  SQLServerAdapter,
+  LibSQLAdapter,
+  DuckDBAdapter,
   adapterRegistry,
   loadDriver,
   AdapterError,
@@ -28,9 +31,12 @@ export {
   buildFilters,
   buildKeyFilters,
   buildOrderBy,
+  duckdbDialect,
+  libsqlDialect,
   mysqlDialect,
   postgresDialect,
   sqliteDialect,
+  sqlserverDialect,
   type SqlDialect,
   type CompiledClause,
 } from './adapters/sql/utils';
@@ -44,6 +50,9 @@ export type {
   MySQLConnectionConfig,
   SQLiteConnectionConfig,
   MongoDBConnectionConfig,
+  SQLServerConnectionConfig,
+  LibSQLConnectionConfig,
+  DuckDBConnectionConfig,
   StudioConfig,
 } from './types/index';
 export type {

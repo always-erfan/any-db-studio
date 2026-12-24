@@ -1,12 +1,18 @@
 import type { FilterCondition, FilterOperator, QueryOptions, SortCondition, TableInfo } from '../types';
 import { ValidationError } from '../errors';
 
+export type ReturningPlacement = 'suffix' | 'output';
+
 export interface SqlDialect {
   quote(identifier: string): string;
   placeholder(index: number): string;
   toText(column: string): string;
   insensitiveLike: string;
   supportsReturning: boolean;
+  /** Where the inserted/updated row is returned from. Defaults to 'suffix'. */
+  returningPlacement?: ReturningPlacement;
+  /** Pagination syntax; defaults to MySQL/PostgreSQL-style LIMIT/OFFSET. */
+  pagination?: 'limit' | 'offset-fetch';
   emptyInsertClause: string;
 }
 
@@ -25,6 +31,35 @@ export const sqliteDialect: SqlDialect = {
   toText: (column) => `CAST(${column} AS TEXT)`,
   insensitiveLike: 'LIKE',
   supportsReturning: false,
+  emptyInsertClause: 'DEFAULT VALUES',
+};
+
+export const libsqlDialect: SqlDialect = {
+  quote: (identifier) => `"${identifier.replace(/"/g, '""')}"`,
+  placeholder: () => '?',
+  toText: (column) => `CAST(${column} AS TEXT)`,
+  insensitiveLike: 'LIKE',
+  supportsReturning: true,
+  emptyInsertClause: 'DEFAULT VALUES',
+};
+
+export const duckdbDialect: SqlDialect = {
+  quote: (identifier) => `"${identifier.replace(/"/g, '""')}"`,
+  placeholder: () => '?',
+  toText: (column) => `CAST(${column} AS VARCHAR)`,
+  insensitiveLike: 'ILIKE',
+  supportsReturning: true,
+  emptyInsertClause: 'DEFAULT VALUES',
+};
+
+export const sqlserverDialect: SqlDialect = {
+  quote: (identifier) => `[${identifier.replace(/\]/g, ']]')}]`,
+  placeholder: (index) => `@p${index}`,
+  toText: (column) => `CAST(${column} AS NVARCHAR(MAX))`,
+  insensitiveLike: 'LIKE',
+  supportsReturning: true,
+  returningPlacement: 'output',
+  pagination: 'offset-fetch',
   emptyInsertClause: 'DEFAULT VALUES',
 };
 

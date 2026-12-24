@@ -1,23 +1,30 @@
 import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { SQLiteAdapter } from './sqlite';
+import { LibSQLAdapter } from './adapter';
 
-describe('SQLiteAdapter', () => {
+describe('LibSQLAdapter', () => {
   let directory: string;
-  let adapter: SQLiteAdapter;
+  let adapter: LibSQLAdapter;
 
   beforeEach(async () => {
-    directory = mkdtempSync(join(tmpdir(), 'any-db-studio-'));
-    adapter = new SQLiteAdapter({ filename: join(directory, 'test.db') });
+    directory = mkdtempSync(join(tmpdir(), 'any-db-studio-libsql-'));
+    adapter = new LibSQLAdapter({ url: join(directory, 'test.db') });
     await adapter.connect();
 
     await adapter.executeRaw(`
       CREATE TABLE users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE
+        email TEXT UNIQUE,
+        age INTEGER
+      )
+    `);
+    await adapter.executeRaw(`
+      CREATE TABLE posts (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER REFERENCES users(id)
       )
     `);
     await adapter.executeRaw(`
@@ -26,6 +33,12 @@ describe('SQLiteAdapter', () => {
         user_id INTEGER NOT NULL,
         role TEXT NOT NULL DEFAULT 'member',
         PRIMARY KEY (tenant_id, user_id)
+      )
+    `);
+    await adapter.executeRaw(`
+      CREATE TABLE defaults_only (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL DEFAULT 'x'
       )
     `);
   });
@@ -44,10 +57,12 @@ describe('SQLiteAdapter', () => {
     });
   });
 
-  it('lists tables and introspects columns', async () => {
+  it('lists tables and introspects columns, keys and foreign keys', async () => {
     const tables = await adapter.listTables();
     expect(tables.map((table) => table.name)).toEqual([
+      'defaults_only',
       'memberships',
+      'posts',
       'users',
     ]);
 
@@ -57,51 +72,62 @@ describe('SQLiteAdapter', () => {
       'id',
       'name',
       'email',
+      'age',
     ]);
-    expect(users?.columns[0]).toMatchObject({
-      primaryKey: true,
-      nullable: true,
-    });
+    expect(users?.rowCount).toBe(0);
+
+    const posts = await adapter.getTable('posts');
+    expect(
+      posts?.columns.find((column) => column.name === 'user_id')?.foreignKey
+    ).toEqual({ table: 'users', column: 'id' });
   });
 
-  it('inserts, reads, updates and deletes records', async () => {
+  it('inserts, reads, updates and deletes records with defaults', async () => {
     const inserted = await adapter.insertRecord('users', {
       name: 'Ada',
       email: 'ada@example.com',
+      age: 36,
     });
-
     expect(inserted).toMatchObject({
+      id: 1,
       name: 'Ada',
       email: 'ada@example.com',
+      age: 36,
     });
 
-    const id = inserted.id;
-    expect(id).toBeDefined();
+    const fetched = await adapter.getRecordById('users', inserted.id);
+    expect(fetched).toMatchObject({ name: 'Ada' });
 
-    const fetched = await adapter.getRecordById('users', id!);
-    expect(fetched).toMatchObject({ id, name: 'Ada' });
-
-    const updated = await adapter.updateRecord('users', id!, {
-      name: 'Ada Lovelace',
+    const updated = await adapter.updateRecord('users', inserted.id, {
+      age: 37,
     });
-    expect(updated).toMatchObject({ name: 'Ada Lovelace' });
+    expect(updated).toMatchObject({ id: 1, age: 37 });
 
-    await adapter.deleteRecord('users', id!);
-    expect(await adapter.getRecordById('users', id!)).toBeNull();
+    const defaults = await adapter.insertRecord('defaults_only', {});
+    expect(defaults).toMatchObject({ id: 1, label: 'x' });
+
+    await adapter.deleteRecord('users', inserted.id);
+    expect(await adapter.getRecordById('users', inserted.id)).toBeNull();
+    await expect(
+      adapter.deleteRecord('users', inserted.id)
+    ).rejects.toThrow(/Record not found/);
   });
 
   it('paginates, sorts, filters and searches records', async () => {
     await adapter.insertRecord('users', {
       name: 'Grace',
       email: 'grace@example.com',
+      age: 46,
     });
     await adapter.insertRecord('users', {
       name: 'Ada',
       email: 'ada@example.com',
+      age: 36,
     });
     await adapter.insertRecord('users', {
       name: 'Linus',
       email: 'linus@example.com',
+      age: 55,
     });
 
     const page = await adapter.getRecords('users', {
@@ -109,19 +135,12 @@ describe('SQLiteAdapter', () => {
       offset: 1,
       sort: [{ field: 'name', direction: 'desc' }],
     });
-
     expect(page.total).toBe(3);
-    expect(page.limit).toBe(1);
-    expect(page.offset).toBe(1);
     expect(page.data).toHaveLength(1);
     expect(page.data[0]).toMatchObject({ name: 'Grace' });
 
-    const filtered = await adapter.getRecords('users', {
-      filter: [{ field: 'name', operator: 'like', value: 'A%' }],
-    });
-    expect(filtered.total).toBe(1);
-
     const searched = await adapter.getRecords('users', {
+      filter: [{ field: 'age', operator: 'gte', value: 45 }],
       search: 'linus',
       searchFields: ['name', 'email'],
     });
@@ -137,47 +156,29 @@ describe('SQLiteAdapter', () => {
     });
     expect(inserted).toMatchObject({ tenant_id: 1, user_id: 2 });
 
-    const fetched = await adapter.getRecordById('memberships', {
-      tenant_id: 1,
-      user_id: 2,
+    const key = { tenant_id: 1, user_id: 2 };
+    expect(await adapter.getRecordById('memberships', key)).toMatchObject({
+      role: 'admin',
     });
-    expect(fetched).toMatchObject({ role: 'admin' });
 
-    const updated = await adapter.updateRecord(
-      'memberships',
-      { tenant_id: 1, user_id: 2 },
-      { role: 'owner' }
-    );
+    const updated = await adapter.updateRecord('memberships', key, {
+      role: 'owner',
+    });
     expect(updated).toMatchObject({ role: 'owner' });
 
-    await adapter.deleteRecord('memberships', {
-      tenant_id: 1,
-      user_id: 2,
-    });
-    expect(
-      await adapter.getRecordById('memberships', {
-        tenant_id: 1,
-        user_id: 2,
-      })
-    ).toBeNull();
+    await adapter.deleteRecord('memberships', key);
+    expect(await adapter.getRecordById('memberships', key)).toBeNull();
   });
 
   it('executes raw read and write queries', async () => {
     const write = await adapter.executeRaw(
       "INSERT INTO users (name, email) VALUES ('Alan', 'alan@example.com')"
     );
-    expect(write).toEqual({ data: [], rowCount: 1 });
+    expect(write).toMatchObject({ data: [], rowCount: 1 });
 
     const read = await adapter.executeRaw('SELECT name FROM users');
     expect(read.rowCount).toBe(1);
     expect(read.data).toEqual([{ name: 'Alan' }]);
     expect(read.fields).toEqual(['name']);
-  });
-
-  it('rejects unknown tables', async () => {
-    expect(await adapter.getTable('missing')).toBeNull();
-    await expect(adapter.getRecords('missing')).rejects.toThrow(
-      /no such table/
-    );
   });
 });

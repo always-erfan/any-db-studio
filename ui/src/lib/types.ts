@@ -3,6 +3,9 @@ export type AdapterType =
   | 'mysql'
   | 'sqlite'
   | 'mongodb'
+  | 'sqlserver'
+  | 'libsql'
+  | 'duckdb'
   | 'custom';
 
 export type SortDirection = 'asc' | 'desc';

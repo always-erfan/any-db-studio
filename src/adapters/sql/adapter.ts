@@ -55,11 +55,15 @@ export abstract class BaseSqlAdapter extends BaseAdapter {
     const orderBy = buildOrderBy(dialect, options.sort);
     const limitPlaceholder = dialect.placeholder(where.params.length + 1);
     const offsetPlaceholder = dialect.placeholder(where.params.length + 2);
+    const pagination =
+      dialect.pagination === 'offset-fetch'
+        ? `${orderBy || ' ORDER BY (SELECT NULL)'} OFFSET ${offsetPlaceholder} ROWS FETCH NEXT ${limitPlaceholder} ROWS ONLY`
+        : `${orderBy} LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`;
 
     try {
       const [dataResult, countResult] = await Promise.all([
         this.execute(
-          `SELECT * FROM ${target}${where.sql}${orderBy} LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}`,
+          `SELECT * FROM ${target}${where.sql}${pagination}`,
           [...where.params, limit, offset]
         ),
         this.execute(
@@ -90,10 +94,11 @@ export abstract class BaseSqlAdapter extends BaseAdapter {
     });
 
     try {
-      const result = await this.execute(
-        `SELECT * FROM ${this.qualify(table)}${where.sql} LIMIT 1`,
-        where.params
-      );
+      const select =
+        dialect.pagination === 'offset-fetch'
+          ? `SELECT TOP 1 * FROM ${this.qualify(table)}${where.sql}`
+          : `SELECT * FROM ${this.qualify(table)}${where.sql} LIMIT 1`;
+      const result = await this.execute(select, where.params);
       return result.rows[0] ?? null;
     } catch (error) {
       this.fail('read record from', table, error);
@@ -109,18 +114,20 @@ export abstract class BaseSqlAdapter extends BaseAdapter {
     const target = this.qualify(table);
     const columns = Object.keys(data);
 
+    const output = this.returningOutputClause(dialect);
+    const returning = this.returningSuffix(dialect);
+
     const statement =
       columns.length === 0
-        ? `INSERT INTO ${target} ${dialect.emptyInsertClause}`
+        ? `INSERT INTO ${target}${output} ${dialect.emptyInsertClause}${returning}`
         : `INSERT INTO ${target} (${columns
             .map((column) => dialect.quote(column))
-            .join(', ')}) VALUES (${columns
+            .join(', ')})${output} VALUES (${columns
             .map((_, index) => dialect.placeholder(index + 1))
-            .join(', ')})`;
-    const returning = dialect.supportsReturning ? ' RETURNING *' : '';
+            .join(', ')})${returning}`;
 
     try {
-      const result = await this.execute(statement + returning, Object.values(data));
+      const result = await this.execute(statement, Object.values(data));
       this.onDataChanged();
 
       if (dialect.supportsReturning) {
@@ -163,13 +170,14 @@ export abstract class BaseSqlAdapter extends BaseAdapter {
       { filter: buildKeyFilters(info, id) },
       columns.length + 1
     );
-    const returning = dialect.supportsReturning ? ' RETURNING *' : '';
+    const output = this.returningOutputClause(dialect);
+    const returning = this.returningSuffix(dialect);
 
     try {
       const result = await this.execute(
         `UPDATE ${this.qualify(table)} SET ${assignments.join(
           ', '
-        )}${where.sql}${returning}`,
+        )}${output}${where.sql}${returning}`,
         [...Object.values(data), ...where.params]
       );
       this.onDataChanged();
@@ -213,6 +221,18 @@ export abstract class BaseSqlAdapter extends BaseAdapter {
     } catch (error) {
       this.fail('delete record from', table, error);
     }
+  }
+
+  private returningOutputClause(dialect: SqlDialect): string {
+    return dialect.supportsReturning && dialect.returningPlacement === 'output'
+      ? ' OUTPUT INSERTED.*'
+      : '';
+  }
+
+  private returningSuffix(dialect: SqlDialect): string {
+    return dialect.supportsReturning && dialect.returningPlacement !== 'output'
+      ? ' RETURNING *'
+      : '';
   }
 
   private resolveInsertedId(

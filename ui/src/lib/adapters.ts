@@ -40,11 +40,33 @@ function sqlMeta(
   };
 }
 
+function quoteBracket(name: string): string {
+  return `[${name.replace(/\]/g, ']]')}]`;
+}
+
 const postgresMeta = sqlMeta('PostgreSQL', quoteDouble);
 const mysqlMeta = sqlMeta('MySQL', quoteBacktick);
 const sqliteMeta = sqlMeta('SQLite', quoteDouble);
+const libsqlMeta = sqlMeta('libSQL', quoteDouble);
+const duckdbMeta = sqlMeta('DuckDB', quoteDouble);
 const customMeta = sqlMeta('Custom', quoteDouble);
 const unknownMeta = sqlMeta('Unknown', quoteDouble);
+
+const sqlserverMeta: AdapterMeta = {
+  label: 'SQL Server',
+  queryTitle: 'SQL',
+  queryKind: 'statement',
+  queryDescription:
+    'Run arbitrary T-SQL against the connected database. Use it for migrations, aggregates and quick checks.',
+  emptyQueryDescription:
+    'Write a T-SQL statement and press Run, or load a sample query for the first table.',
+  queryPlaceholder: 'SELECT TOP 50 * FROM [users];',
+  quoteIdentifier: quoteBracket,
+  sampleQuery(tables) {
+    const first = tables[0]?.name ?? 'your_table';
+    return `SELECT TOP 50 * FROM ${quoteBracket(first)};`;
+  },
+};
 
 const mongodbMeta: AdapterMeta = {
   label: 'MongoDB',
@@ -71,6 +93,12 @@ export function adapterMeta(adapter: AdapterType | undefined): AdapterMeta {
       return sqliteMeta;
     case 'mongodb':
       return mongodbMeta;
+    case 'sqlserver':
+      return sqlserverMeta;
+    case 'libsql':
+      return libsqlMeta;
+    case 'duckdb':
+      return duckdbMeta;
     case 'custom':
       return customMeta;
     default:

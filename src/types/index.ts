@@ -3,6 +3,9 @@ export type DatabaseAdapterType =
   | 'mysql'
   | 'sqlite'
   | 'mongodb'
+  | 'sqlserver'
+  | 'libsql'
+  | 'duckdb'
   | 'custom';
 
 export interface PostgresSSLConfig {
@@ -44,6 +47,29 @@ export interface MongoDBConnectionConfig {
   database: string;
 }
 
+export interface SQLServerConnectionConfig {
+  host: string;
+  port?: number;
+  database: string;
+  user: string;
+  password: string;
+  schema?: string;
+  encrypt?: boolean;
+  trustServerCertificate?: boolean;
+  instanceName?: string;
+  maxConnections?: number;
+}
+
+export interface LibSQLConnectionConfig {
+  url: string;
+  authToken?: string;
+}
+
+export interface DuckDBConnectionConfig {
+  path?: string;
+  schema?: string;
+}
+
 /**
  * Arbitrary connection options for adapters registered at runtime.
  */
@@ -54,6 +80,9 @@ export type ConnectionConfig =
   | MySQLConnectionConfig
   | SQLiteConnectionConfig
   | MongoDBConnectionConfig
+  | SQLServerConnectionConfig
+  | LibSQLConnectionConfig
+  | DuckDBConnectionConfig
   | CustomConnectionConfig;
 
 export interface StudioConfig {
