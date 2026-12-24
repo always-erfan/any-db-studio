@@ -11,6 +11,7 @@ import { adapterRegistry } from '../adapters';
 import { createApp } from '../server';
 import type { DatabaseAdapter } from '../adapters/types';
 import type { ValidatedConfig } from '../config/schema';
+import { buildStudioUrl, resolveDisplayHost } from './url';
 
 interface CliOptions {
   config?: string;
@@ -111,12 +112,12 @@ async function run(options: CliOptions): Promise<void> {
       hostname: host,
     },
     (info) => {
-      const displayHost =
-        info.address === '::' || info.address === '0.0.0.0'
-          ? host
-          : info.address;
-      const path = basePath === '/' ? '' : basePath;
-      printBanner(config, `http://${displayHost}:${info.port}${path}`, Boolean(uiDir));
+      const displayHost = resolveDisplayHost(host, info.address);
+      printBanner(
+        config,
+        buildStudioUrl(displayHost, info.port, basePath),
+        Boolean(uiDir)
+      );
     }
   );
 
