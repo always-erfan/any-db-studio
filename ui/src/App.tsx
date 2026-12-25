@@ -215,6 +215,7 @@ export function App() {
                   adapter={info?.adapter}
                   tables={tables}
                   capabilities={info?.capabilities}
+                  configuredSchema={info?.connection?.schema}
                 />
               ) : (
                 <TableView

@@ -20,6 +20,7 @@ import { adapterMeta } from '../lib/adapters';
 import { api } from '../lib/api';
 import { getErrorMessage } from '../lib/errors';
 import { useLocalStorageState } from '../lib/hooks';
+import { sqlDialectLabel } from '../lib/query-intelligence';
 import {
   cn,
   copyText,
@@ -32,11 +33,13 @@ import {
 import { EmptyState } from './ui/EmptyState';
 import { Spinner } from './ui/Spinner';
 import { useToast } from './ui/Toast';
+import { SqlEditor } from './SqlEditor';
 
 interface QueryConsoleProps {
   adapter?: AdapterType;
   tables: TableInfo[];
   capabilities?: AdapterCapabilities;
+  configuredSchema?: string;
 }
 
 interface HistoryEntry {
@@ -52,6 +55,7 @@ export function QueryConsole({
   adapter,
   tables,
   capabilities,
+  configuredSchema,
 }: QueryConsoleProps) {
   const { push } = useToast();
   const meta = adapterMeta(adapter);
@@ -68,6 +72,8 @@ export function QueryConsole({
   );
 
   const disabled = capabilities ? !capabilities.rawQueries : false;
+  const usesSqlEditor = adapter !== 'mongodb';
+  const dialectLabel = sqlDialectLabel(adapter);
 
   const columns = useMemo(() => {
     if (!result) return [];
@@ -242,17 +248,38 @@ export function QueryConsole({
             </span>
           </div>
 
-          <textarea
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={handleKeyDown}
-            disabled={disabled}
-            spellCheck={false}
-            rows={8}
-            aria-label="Query editor"
-            placeholder={meta.queryPlaceholder}
-            className="block min-h-40 w-full resize-y border-0 bg-canvas/60 p-3 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-faint disabled:opacity-50"
-          />
+          {usesSqlEditor ? (
+            <div
+              className={cn(
+                'relative h-52 min-h-40 max-h-[72vh] resize-y overflow-hidden bg-canvas/60',
+                disabled && 'opacity-50'
+              )}
+            >
+              <SqlEditor
+                value={query}
+                onChange={setQuery}
+                onRun={() => void run()}
+                adapter={adapter}
+                tables={tables}
+                configuredSchema={configuredSchema}
+                disabled={disabled}
+                placeholder={meta.queryPlaceholder}
+                ariaLabel="Query editor"
+              />
+            </div>
+          ) : (
+            <textarea
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={handleKeyDown}
+              disabled={disabled}
+              spellCheck={false}
+              rows={8}
+              aria-label="Query editor"
+              placeholder={meta.queryPlaceholder}
+              className="block min-h-40 w-full resize-y border-0 bg-canvas/60 p-3 font-mono text-xs leading-relaxed text-ink outline-none placeholder:text-faint disabled:opacity-50"
+            />
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2">
             <div className="flex items-center gap-1.5">
@@ -270,6 +297,23 @@ export function QueryConsole({
                 <Trash size={12} />
                 Clear
               </button>
+              {usesSqlEditor ? (
+                <span
+                  className="ml-1 hidden items-center gap-1.5 text-[10px] text-faint sm:inline-flex"
+                  title="Suggestions are generated locally from SQL keywords, functions, and your live schema."
+                >
+                  <Sparkle size={11} className="text-accent/80" />
+                  <span>
+                    {tables.length > 0 ? 'Schema-aware' : 'SQL'} suggestions
+                    {' · '}
+                    {dialectLabel}
+                  </span>
+                  <span className="ml-0.5 inline-flex items-center gap-1">
+                    <span className="kbd">Ctrl</span>
+                    <span className="kbd">Space</span>
+                  </span>
+                </span>
+              ) : null}
             </div>
 
             <button
