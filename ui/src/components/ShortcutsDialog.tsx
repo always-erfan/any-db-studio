@@ -25,6 +25,7 @@ const groups: { title: string; items: { keys: string[]; label: string }[] }[] = 
   {
     title: 'Query console',
     items: [
+      { keys: ['Ctrl', 'Space'], label: 'Trigger SQL autocomplete' },
       { keys: ['Ctrl', '↵'], label: 'Run query (⌘ + ↵ on macOS)' },
     ],
   },

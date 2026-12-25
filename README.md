@@ -1,6 +1,6 @@
 # any-db-studio
 
-A local web-based database studio for SQL and NoSQL databases. Connect with one config file and get a fast developer UI to browse tables, edit records, filter and search data, and run raw queries.
+A local web-based database studio for SQL and NoSQL databases. Connect with one config file and get a fast developer UI to browse tables, edit records, filter and search data, and run raw queries with schema-aware SQL autocomplete.
 
 Everything runs on your machine: no cloud account, no telemetry, and your database credentials stay in your project.
 

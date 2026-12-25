@@ -8,7 +8,7 @@ This guide covers the project overview, architecture, advanced usage, HTTP API, 
 - **Table browser** — inspect columns, types, primary keys, defaults, and foreign keys.
 - **Record management** — create, edit, and delete rows/documents through generated forms or raw JSON.
 - **Powerful data view** — instant search, typed filters, multi-column sorting, and pagination.
-- **Query console** — run SQL statements (or MongoDB JSON commands), view results as a table or JSON, and reuse query history.
+- **Query console** — run SQL statements (or MongoDB JSON commands) in a syntax-highlighted CodeMirror editor with local, dialect-aware, schema-aware autocomplete for keywords, functions, tables, and columns; view results as a table or JSON, and reuse query history.
 - **One config file** — connect to any supported database with a single `studio.config.ts` (or `.js` / `.mjs` / `.cjs` / `.mts`).
 - **Adapters** — PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, libSQL/Turso, DuckDB, MongoDB, plus a pluggable adapter registry for custom drivers.
 - **Optional drivers** — install only the database driver you actually use.
@@ -34,7 +34,7 @@ The built-in interface is included in the npm package and is served automaticall
 - **Overview** — connection summary, adapter capabilities, table/row/column statistics, and quick access to every table.
 - **Tables** — browse records with search, typed filters, column sorting, pagination, and an expandable schema strip.
 - **Record editor** — create and update records with type-aware form fields, nullable toggles, or a raw JSON editor.
-- **Query console** — execute SQL (or MongoDB commands), switch between table and JSON result views, and reload recent queries from history.
+- **Query console** — edit SQL in a syntax-highlighted editor with local, dialect-aware, schema-aware autocomplete for keywords, functions, tables, and columns. Execute with `Ctrl`/`⌘` + `Enter`, switch between table and JSON result views, and reload recent queries from history. MongoDB commands use a plain text editor.
 - **Responsive layout** — collapsible navigation drawer on smaller screens.
 
 Keyboard shortcuts:
@@ -46,6 +46,7 @@ Keyboard shortcuts:
 | `/` | Focus table search |
 | `?` | Show keyboard shortcuts |
 | `Ctrl`/`⌘` + `Enter` | Run query in the console |
+| `Ctrl` + `Space` | Trigger SQL autocomplete in the console |
 | `Enter` | Open the focused record row |
 | `Esc` | Close dialog, menu, or drawer |
 
